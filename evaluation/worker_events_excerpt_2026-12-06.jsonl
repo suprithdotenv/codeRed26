@@ -1,0 +1,15 @@
+{"note": "Transcribed from the console output of the worker log captured on 2026-12-06 BEFORE the log file was truncated by a stack restart. Only events inside the EXP-011/012/014 windows are kept. Times are the worker's poll times (UTC), second precision."}
+{"ts": "2026-12-06T18:21:48+00:00", "events": [["frontend", "latency_p95", "deduplicated"], ["frontend", "memory_pct", "deduplicated"]]}
+{"ts": "2026-12-06T18:22:18+00:00", "events": [["frontend", "latency_p95", "deduplicated"], ["frontend", "memory_pct", "deduplicated"]]}
+{"ts": "2026-12-06T18:22:48+00:00", "events": [["frontend", "memory_pct", "deduplicated"]]}
+{"ts": "2026-12-06T18:23:18+00:00", "events": [["frontend", "memory_pct", "deduplicated"]]}
+{"ts": "2026-12-06T18:23:48+00:00", "events": [["frontend", "memory_pct", "deduplicated"]]}
+{"ts": "2026-12-06T18:27:18+00:00", "events": [["currencyservice", "restarts_5m", "deduplicated"]]}
+{"ts": "2026-12-06T18:27:48+00:00", "events": [["currencyservice", "restarts_5m", "deduplicated"]]}
+{"ts": "2026-12-06T18:28:18+00:00", "events": [["currencyservice", "restarts_5m", "deduplicated"]]}
+{"ts": "2026-12-06T18:28:48+00:00", "events": [["currencyservice", "restarts_5m", "deduplicated"]]}
+{"ts": "2026-12-06T18:35:18+00:00", "events": [["recommendationservice", "memory_pct", "deduplicated"]]}
+{"ts": "2026-12-06T18:35:48+00:00", "events": [["recommendationservice", "memory_pct", "deduplicated"]]}
+{"ts": "2026-12-06T18:36:18+00:00", "events": [["recommendationservice", "memory_pct", "deduplicated"]]}
+{"ts": "2026-12-06T18:36:48+00:00", "events": [["recommendationservice", "memory_pct", "deduplicated"]]}
+{"ts": "2026-12-06T18:37:18+00:00", "events": [["recommendationservice", "memory_pct", "deduplicated"]]}
