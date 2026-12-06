@@ -1,0 +1,77 @@
+"""Centralised configuration. Every value is overridable via TRACE_* environment variables
+or the repository-root .env file. Nothing secret has a default."""
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="TRACE_", env_file=REPO_ROOT / ".env", extra="ignore"
+    )
+
+    environment: str = "local-kind"
+    log_level: str = "INFO"
+    database_url: str = f"sqlite:///{REPO_ROOT / 'backend' / 'trace.db'}"
+    topology_file: Path = REPO_ROOT / "config" / "topology.yaml"
+
+    # Observability backends (read-only access).
+    prometheus_url: str = "http://localhost:9090"
+    loki_url: str = "http://localhost:3100"
+    jaeger_url: str = "http://localhost:16686"
+    # Kubernetes is reached through the API server with a read-only service account (Phase 2).
+    kubernetes_enabled: bool = False
+    kubernetes_url: str = "http://127.0.0.1:8001"  # read-only `kubectl proxy` (infra/run-proxy.sh)
+    kubernetes_namespace: str = "default"
+    trace_api_url: str = "http://127.0.0.1:8000"  # where the worker posts anomaly events
+    source_probe_timeout_s: float = 2.0
+
+    # Monitoring worker contract (PDF §5).
+    poll_interval_s: int = 30
+    worker_stale_after_s: int = 90
+
+    # Incident grouping.
+    grouping_window_s: int = 600
+
+    # Gemini. The key is read from the environment only and is never returned by any endpoint.
+    gemini_api_key: str | None = Field(default=None, repr=False)
+    gemini_price_in_per_m: float | None = None  # list price USD per 1M input tokens (cost reporting only)
+    gemini_price_out_per_m: float | None = None
+    gemini_timeout_s: float = 60.0
+    gemini_max_retries: int = 3
+    max_evidence_per_round: int = 60
+    max_evidence_chars: int = 600
+    max_prompt_chars: int = 40000
+    token_budget: int = 60000  # total input+output tokens per investigation
+    gemini_model: str | None = None  # [TEAM TO CONFIRM] exact model name (PDF §10.4)
+    max_investigation_rounds: int = 3
+
+    # PromQL used for the overview charts. These are configuration, not facts: they must be
+    # verified against the real metric names emitted by the chosen target app (Phase 2).
+    promql_error_rate: str = (
+        '(sum(rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_SERVER",span_name!~".*[Hh]ealth.*",status_code="STATUS_CODE_ERROR"}[1m])) or vector(0))'
+        ' / sum(rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_SERVER",span_name!~".*[Hh]ealth.*"}[1m]))'
+    )
+    promql_latency_p95_ms: str = (
+        "histogram_quantile(0.95, sum by (le) "
+        '(rate(traces_span_metrics_duration_milliseconds_bucket{span_kind="SPAN_KIND_SERVER",span_name!~".*[Hh]ealth.*"}[1m])))'
+    )
+    promql_throughput_rps: str = (
+        'sum(rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_SERVER",span_name!~".*[Hh]ealth.*"}[1m]))'
+    )
+    promql_cpu_cores: str = 'sum(rate(container_cpu_usage_seconds_total{namespace="default",container!=""}[1m]))'
+    promql_memory_bytes: str = 'sum(container_memory_working_set_bytes{namespace="default",container!=""})'
+
+    @field_validator("gemini_api_key", "gemini_model", "gemini_price_in_per_m", "gemini_price_out_per_m", mode="before")
+    @classmethod
+    def _blank_is_none(cls, v):
+        return None if isinstance(v, str) and not v.strip() else v
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

@@ -1,0 +1,117 @@
+"""Incident manager (PDF §6.2): validate, deduplicate, group by dependency relationship + time
+window, assign ID, persist. Grouping is NOT mere time proximity — an alert only joins an
+incident when its service is dependency-related to a service already in that incident."""
+import logging
+from datetime import datetime, timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.db.models import Alert, Incident, utcnow
+from app.schemas.common import IncidentStatus, Severity
+from app.schemas.incidents import AnomalyEvent, EventResult
+from app.services.topology import Topology
+
+log = logging.getLogger("trace.incidents")
+ACTIVE = (IncidentStatus.OPEN, IncidentStatus.INVESTIGATING, IncidentStatus.AWAITING_REVIEW)
+_SEV_ORDER = [Severity.LOW, Severity.MEDIUM, Severity.HIGH, Severity.CRITICAL]
+
+
+class UnknownServiceError(ValueError):
+    pass
+
+
+def _next_id(db: Session) -> str:
+    ids = db.scalars(select(Incident.id)).all()
+    n = max((int(i.split("-")[1]) for i in ids if i.startswith("INC-")), default=0)
+    return f"INC-{n + 1:03d}"
+
+
+def fingerprint(ev: AnomalyEvent) -> str:
+    return f"{ev.service}|{ev.metric}"
+
+
+def determine_origin(topo: Topology, alerts: list[Alert]) -> str:
+    """Suspected origin = an alerting service none of whose dependencies are also alerting
+    (the deepest alerting point in the call chain). Ties go to the earliest alert.
+    This is a structural hypothesis, not a proven root cause."""
+    first_seen: dict[str, datetime] = {}
+    for a in sorted(alerts, key=lambda x: x.detected_at):
+        first_seen.setdefault(a.service, a.detected_at)
+    alerting = set(first_seen)
+    candidates = [s for s in alerting if not (topo.transitive_callees(s) & alerting)]
+    return min(candidates, key=lambda s: first_seen[s])
+
+
+def alert_role(topo: Topology, origin: str, service: str) -> str:
+    if service == origin:
+        return "origin"
+    if service in topo.transitive_callers(origin):
+        return "downstream_symptom"
+    return "independent"
+
+
+def _find_group_target(db: Session, topo: Topology, ev: AnomalyEvent) -> Incident | None:
+    window = timedelta(seconds=get_settings().grouping_window_s)
+    stmt = select(Incident).where(
+        Incident.status.in_([s.value for s in ACTIVE]),
+        Incident.last_updated_at >= ev.detected_at - window,
+    )
+    for inc in db.scalars(stmt):
+        members = {inc.service, *inc.related_services}
+        if ev.service in members or any(topo.related(ev.service, m) for m in members):
+            return inc
+    return None
+
+
+def ingest_event(db: Session, topo: Topology, ev: AnomalyEvent) -> EventResult:
+    if ev.service not in topo:
+        raise UnknownServiceError(f"service '{ev.service}' is not in the declared topology")
+    env = ev.environment or get_settings().environment
+    fp = fingerprint(ev)
+    now = utcnow()
+
+    target = _find_group_target(db, topo, ev)
+    if target is not None:
+        dup = next((a for a in target.alerts if a.fingerprint == fp), None)
+        if dup is not None:
+            dup.duplicate_count += 1
+            dup.current_value = ev.current_value if ev.current_value is not None else dup.current_value
+            target.last_updated_at = now
+            db.commit()
+            return EventResult(incident_id=target.id, action="deduplicated",
+                               reason=f"same service+metric already alerting in {target.id}")
+        action, inc = "joined", target
+        reason = f"{ev.service} is dependency-related to {target.service} within the grouping window"
+    else:
+        action = "created"
+        reason = "no active related incident"
+        inc = Incident(id=_next_id(db), title="", service=ev.service, environment=env,
+                       severity=ev.severity.value, status=IncidentStatus.OPEN.value,
+                       source="manual" if ev.trigger.value == "manual" else "detector",
+                       related_services=[], first_detected_at=ev.detected_at, last_updated_at=now)
+        db.add(inc)
+
+    alert = Alert(incident=inc, service=ev.service, environment=env, metric=ev.metric,
+                  current_value=ev.current_value, baseline=ev.baseline, unit=ev.unit,
+                  trigger=ev.trigger.value, rule=ev.rule, mad_score=ev.mad_score,
+                  ewma_confirmed=None if ev.ewma_confirmed is None else int(ev.ewma_confirmed),
+                  consecutive_checks=ev.consecutive_checks, severity=ev.severity.value,
+                  description=ev.description, window_seconds=ev.window_seconds,
+                  detected_at=ev.detected_at, fingerprint=fp)
+    db.add(alert)
+    db.flush()
+
+    # Recompute origin / membership / severity / title from all alerts.
+    alerts = list(inc.alerts)
+    origin = determine_origin(topo, alerts)
+    inc.service = origin
+    inc.related_services = sorted({a.service for a in alerts} - {origin})
+    inc.severity = max((Severity(a.severity) for a in alerts), key=_SEV_ORDER.index).value
+    inc.first_detected_at = min(a.detected_at for a in alerts)
+    inc.last_updated_at = now
+    inc.title = f"{topo.services[origin].label} service failure"
+    db.commit()
+    log.info("event ingested", extra={"ctx": {"incident": inc.id, "action": action, "service": ev.service}})
+    return EventResult(incident_id=inc.id, action=action, reason=reason)

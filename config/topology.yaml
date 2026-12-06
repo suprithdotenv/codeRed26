@@ -1,0 +1,41 @@
+# Service dependency map (PDF §20: "YAML — service topology and configuration").
+#
+# Source: the documented call graph of GoogleCloudPlatform/microservices-demo (Online Boutique).
+# STATUS: declared, NOT yet verified against live Jaeger traces. Phase 2 must confirm each edge
+# from real trace data and flip `verified` to true (or correct it). The UI shows this flag.
+#
+# [TEAM TO CONFIRM] PDF §21.1 names the OpenTelemetry Demo as the target app; the master prompt
+# names Online Boutique. Until that is decided this file describes Online Boutique.
+application: online-boutique
+verified: false
+services:
+  - { id: frontend, label: Frontend, kind: service, language: Go }
+  - { id: checkoutservice, label: Checkout, kind: service, language: Go }
+  - { id: paymentservice, label: Payment, kind: service, language: Node.js }
+  - { id: cartservice, label: Cart, kind: service, language: C# }
+  - { id: productcatalogservice, label: Product Catalog, kind: service, language: Go }
+  - { id: currencyservice, label: Currency, kind: service, language: Node.js }
+  - { id: shippingservice, label: Shipping, kind: service, language: Go }
+  - { id: emailservice, label: Email, kind: service, language: Python }
+  - { id: recommendationservice, label: Recommendations, kind: service, language: Python }
+  - { id: adservice, label: Ads, kind: service, language: Java }
+  - { id: redis-cart, label: Redis (cart), kind: datastore, language: Redis }
+  - { id: loadgenerator, label: Load generator, kind: client, language: Python/Locust }
+# caller -> callee
+edges:
+  - { from: loadgenerator, to: frontend }
+  - { from: frontend, to: adservice }
+  - { from: frontend, to: cartservice }
+  - { from: frontend, to: checkoutservice }
+  - { from: frontend, to: currencyservice }
+  - { from: frontend, to: productcatalogservice }
+  - { from: frontend, to: recommendationservice }
+  - { from: frontend, to: shippingservice }
+  - { from: checkoutservice, to: cartservice }
+  - { from: checkoutservice, to: currencyservice }
+  - { from: checkoutservice, to: emailservice }
+  - { from: checkoutservice, to: paymentservice }
+  - { from: checkoutservice, to: productcatalogservice }
+  - { from: checkoutservice, to: shippingservice }
+  - { from: recommendationservice, to: productcatalogservice }
+  - { from: cartservice, to: redis-cart }
