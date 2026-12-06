@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     kubernetes_enabled: bool = False
     kubernetes_url: str = "http://127.0.0.1:8001"  # read-only `kubectl proxy` (infra/run-proxy.sh)
     kubernetes_namespace: str = "default"
+    # Fault injection (Admin Control Center). Mutations are refused unless explicitly enabled.
+    chaos_enabled: bool = False
+    chaos_k8s_url: str = "http://127.0.0.1:8002"  # write path: kubectl proxy impersonating the least-privilege SA (infra/run-chaos-proxy.sh)
+    chaos_recovery_timeout_s: int = 180
     trace_api_url: str = "http://127.0.0.1:8000"  # where the worker posts anomaly events
     source_probe_timeout_s: float = 2.0
 

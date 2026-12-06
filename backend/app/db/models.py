@@ -219,3 +219,49 @@ class RecoveryCheck(Base):
     healthy: Mapped[int] = mapped_column(Integer)  # 1 if every signal in range this check
     signals: Mapped[list] = mapped_column(JSON, default=list)
     consecutive_healthy: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Experiment(Base):
+    """One fault-injection experiment (Admin Control Center). Kept forever: it is the experiment history."""
+
+    __tablename__ = "experiments"
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True)  # EXP-001
+    scenario: Mapped[str] = mapped_column(String(32), index=True)
+    target: Mapped[str] = mapped_column(String(80), index=True)
+    params: Mapped[dict] = mapped_column(JSON, default=dict)
+    duration_s: Mapped[int] = mapped_column(Integer)
+    # injecting | running | rolling_back | completed | stopped | failed | rollback_failed
+    status: Mapped[str] = mapped_column(String(20), default="injecting", index=True)
+    rollback_status: Mapped[str] = mapped_column(String(16), default="not_started")  # not_started|in_progress|done|failed
+    recovery_status: Mapped[str] = mapped_column(String(16), default="pending")  # pending|verified|unverified
+    triggered_by: Mapped[str] = mapped_column(String(60))
+    client: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)  # fault actually applied
+    deadline_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)  # fault removed
+    recovered_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    original: Mapped[dict] = mapped_column(JSON, default=dict)  # snapshot taken BEFORE the fault: the rollback source
+    applied: Mapped[dict] = mapped_column(JSON, default=dict)
+    steps: Mapped[list] = mapped_column(JSON, default=list)
+    k8s_events: Mapped[list] = mapped_column(JSON, default=list)
+    detection: Mapped[dict] = mapped_column(JSON, default=dict)
+    incident_ids: Mapped[list] = mapped_column(JSON, default=list)
+    rollback_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    result: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class ChaosAudit(Base):
+    """Append-only audit trail of every admin action, including rejected requests."""
+
+    __tablename__ = "chaos_audit"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+    experiment_id: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
+    actor: Mapped[str] = mapped_column(String(60))
+    action: Mapped[str] = mapped_column(String(32))
+    outcome: Mapped[str] = mapped_column(String(16))  # accepted | rejected | error
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
