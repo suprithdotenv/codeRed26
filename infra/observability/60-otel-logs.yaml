@@ -1,0 +1,87 @@
+# Log agent: pod stdout -> parse CRI -> REDACT -> Loki. Redaction is in the pipeline BEFORE the exporter,
+# so Loki never receives raw PAN/CVV/email/IP/token values. The same patterns are mirrored (and
+# cross-checked by a test) in backend/app/services/redaction.py.
+# NOTE: "$${1}" is the collector's escape for a literal "${1}" regex back-reference.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: otel-logs, namespace: observability}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: otel-logs-config, namespace: observability}
+data:
+  config.yaml: |
+    extensions:
+      file_storage: {directory: /var/lib/otelcol/storage/live, create_directory: true}
+    receivers:
+      filelog:
+        include: [/var/log/pods/default_*/*/*.log]
+        start_at: end
+        include_file_path: true
+        storage: file_storage
+        operators:
+        - type: container
+          id: container-parser
+    processors:
+      memory_limiter: {check_interval: 2s, limit_mib: 200, spike_limit_mib: 50}
+      transform/redact:
+        error_mode: ignore
+        log_statements:
+        - context: log
+          statements:
+          - replace_pattern(body, "(credit_card_number[^0-9]{1,8})[0-9]+", "$${1}[REDACTED_PAN]") where IsString(body)
+          - replace_pattern(body, "(credit_card_cvv[^0-9]{1,8})[0-9]+", "$${1}[REDACTED_CVV]") where IsString(body)
+          - replace_pattern(body, "(credit_card_expiration_(year|month)[^0-9]{1,8})[0-9]+", "$${1}[REDACTED_EXP]") where IsString(body)
+          - replace_pattern(body, "(^|[^0-9A-Za-z])[0-9]{15,19}([^0-9A-Za-z]|$)", "$${1}[REDACTED_PAN]$${2}") where IsString(body)
+          - replace_pattern(body, "([0-9]{4}[ -]){3}[0-9]{4}", "[REDACTED_PAN]") where IsString(body)
+          - replace_pattern(body, "ending [0-9]{4}", "ending [REDACTED]") where IsString(body)
+          - replace_pattern(body, "[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+([.][A-Za-z0-9-]+)+", "[REDACTED_EMAIL]") where IsString(body)
+          - replace_pattern(body, "[0-9]{1,3}([.][0-9]{1,3}){3}", "[REDACTED_IP]") where IsString(body)
+          - replace_pattern(body, "(?i)(bearer[ ]+)[A-Za-z0-9._~+/=-]+", "$${1}[REDACTED_TOKEN]") where IsString(body)
+          - replace_pattern(body, "(?i)((authorization|api[_-]?key|token|secret|password)[^A-Za-z0-9]{1,8})[A-Za-z0-9._~+/=-]{8,}", "$${1}[REDACTED_SECRET]") where IsString(body)
+      transform/labels:
+        error_mode: ignore
+        log_statements:
+        - context: log
+          statements:
+          - set(resource.attributes["service.name"], resource.attributes["k8s.pod.name"])
+          - replace_pattern(resource.attributes["service.name"], "^(.+)-[a-z0-9]+-[a-z0-9]+$", "$${1}")
+      batch: {timeout: 2s}
+    exporters:
+      otlphttp/loki:
+        endpoint: http://loki.observability:3100/otlp
+    service:
+      extensions: [file_storage]
+      telemetry:
+        metrics: {address: 0.0.0.0:8888}
+      pipelines:
+        logs:
+          receivers: [filelog]
+          processors: [memory_limiter, transform/redact, transform/labels, batch]
+          exporters: [otlphttp/loki]
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: otel-logs, namespace: observability, labels: {app: otel-logs, app.kubernetes.io/part-of: trace-observability}}
+spec:
+  selector: {matchLabels: {app: otel-logs}}
+  template:
+    metadata: {labels: {app: otel-logs}}
+    spec:
+      serviceAccountName: otel-logs
+      containers:
+      - name: collector
+        image: otel/opentelemetry-collector-contrib:0.116.1
+        args: ["--config=/etc/otel/config.yaml"]
+        securityContext: {runAsUser: 0}
+        resources:
+          requests: {cpu: 50m, memory: 96Mi}
+          limits: {memory: 256Mi}
+        volumeMounts:
+        - {name: cfg, mountPath: /etc/otel}
+        - {name: pods, mountPath: /var/log/pods, readOnly: true}
+        - {name: storage, mountPath: /var/lib/otelcol/storage}
+      volumes:
+      - {name: cfg, configMap: {name: otel-logs-config}}
+      - {name: pods, hostPath: {path: /var/log/pods}}
+      - {name: storage, hostPath: {path: /var/lib/trace-otel-logs, type: DirectoryOrCreate}}

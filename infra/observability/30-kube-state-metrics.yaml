@@ -1,0 +1,47 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: kube-state-metrics, namespace: observability}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: trace-kube-state-metrics, labels: {app.kubernetes.io/part-of: trace-observability}}
+rules:
+- apiGroups: [""]
+  resources: [pods, nodes, services, endpoints, namespaces, resourcequotas, limitranges, replicationcontrollers]
+  verbs: [list, watch]
+- apiGroups: [apps]
+  resources: [deployments, replicasets, statefulsets, daemonsets]
+  verbs: [list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: trace-kube-state-metrics, labels: {app.kubernetes.io/part-of: trace-observability}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: trace-kube-state-metrics}
+subjects: [{kind: ServiceAccount, name: kube-state-metrics, namespace: observability}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: kube-state-metrics, namespace: observability, labels: {app: kube-state-metrics, app.kubernetes.io/part-of: trace-observability}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: kube-state-metrics}}
+  template:
+    metadata: {labels: {app: kube-state-metrics}}
+    spec:
+      serviceAccountName: kube-state-metrics
+      containers:
+      - name: ksm
+        image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.13.0
+        args: ["--resources=pods,deployments,replicasets,nodes,namespaces"]
+        ports: [{containerPort: 8080}]
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits: {memory: 96Mi}
+        readinessProbe: {httpGet: {path: /healthz, port: 8080}, periodSeconds: 5}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: kube-state-metrics, namespace: observability}
+spec:
+  selector: {app: kube-state-metrics}
+  ports: [{port: 8080}]

@@ -1,0 +1,78 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: prometheus, namespace: observability}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: trace-prometheus, labels: {app.kubernetes.io/part-of: trace-observability}}
+rules:
+- apiGroups: [""]
+  resources: [nodes, nodes/metrics, nodes/proxy, services, endpoints, pods]
+  verbs: [get, list, watch]
+- nonResourceURLs: [/metrics, /metrics/cadvisor]
+  verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: trace-prometheus, labels: {app.kubernetes.io/part-of: trace-observability}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: trace-prometheus}
+subjects: [{kind: ServiceAccount, name: prometheus, namespace: observability}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: prometheus-config, namespace: observability}
+data:
+  prometheus.yml: |
+    global: {scrape_interval: 15s, evaluation_interval: 15s}
+    scrape_configs:
+    - job_name: prometheus
+      static_configs: [{targets: ['localhost:9090']}]
+    - job_name: cadvisor
+      scheme: https
+      tls_config: {insecure_skip_verify: true}
+      authorization: {credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token}
+      kubernetes_sd_configs: [{role: node}]
+      metrics_path: /metrics/cadvisor
+    - job_name: kube-state-metrics
+      static_configs: [{targets: ['kube-state-metrics.observability:8080']}]
+    - job_name: otel-collector-spanmetrics
+      static_configs: [{targets: ['otel-collector.observability:8889']}]
+    - job_name: otel-collector-self
+      static_configs: [{targets: ['otel-collector.observability:8888']}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: prometheus, namespace: observability, labels: {app: prometheus, app.kubernetes.io/part-of: trace-observability}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: prometheus}}
+  template:
+    metadata: {labels: {app: prometheus}}
+    spec:
+      serviceAccountName: prometheus
+      containers:
+      - name: prometheus
+        image: prom/prometheus:v2.55.1
+        args:
+        - --config.file=/etc/prometheus/prometheus.yml
+        - --storage.tsdb.path=/prometheus
+        - --storage.tsdb.retention.time=2h
+        - --web.enable-lifecycle
+        ports: [{containerPort: 9090}]
+        resources:
+          requests: {cpu: 100m, memory: 256Mi}
+          limits: {memory: 640Mi}
+        readinessProbe: {httpGet: {path: /-/ready, port: 9090}, periodSeconds: 5}
+        volumeMounts:
+        - {name: cfg, mountPath: /etc/prometheus}
+        - {name: data, mountPath: /prometheus}
+      volumes:
+      - {name: cfg, configMap: {name: prometheus-config}}
+      - {name: data, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: prometheus, namespace: observability}
+spec:
+  selector: {app: prometheus}
+  ports: [{port: 9090}]
