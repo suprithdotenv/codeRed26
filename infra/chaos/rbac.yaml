@@ -1,0 +1,37 @@
+# Least-privilege identity for the TRACE fault-injection controller.
+# The backend never holds cluster-admin credentials: it talks to the API server only through a
+# `kubectl proxy` that impersonates this ServiceAccount (infra/run-chaos-proxy.sh), so every write
+# the controller makes is authorized by the Role below and nothing else.
+apiVersion: v1
+kind: Namespace
+metadata: {name: trace-system, labels: {app.kubernetes.io/part-of: trace}}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: trace-chaos, namespace: trace-system, labels: {app.kubernetes.io/part-of: trace}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: trace-chaos, namespace: default, labels: {app.kubernetes.io/part-of: trace}}
+rules:
+  # read what is needed to snapshot / verify
+  - {apiGroups: ["apps"], resources: [deployments, replicasets], verbs: [get, list]}
+  - {apiGroups: [""], resources: [pods, services, events], verbs: [get, list]}
+  # modify ONLY the ten permitted application deployments, by name (redis-cart, loadgenerator and
+  # everything outside `default` — TRACE itself, observability — are not listed, hence untouchable)
+  - apiGroups: ["apps"]
+    resources: [deployments]
+    verbs: [patch]
+    resourceNames: [adservice, cartservice, checkoutservice, currencyservice, emailservice, frontend,
+                    paymentservice, productcatalogservice, recommendationservice, shippingservice]
+  # pod failure + latency rollback (names are generated, so this cannot be restricted by name; the
+  # controller restricts it by label to the permitted deployments)
+  - {apiGroups: [""], resources: [pods], verbs: [delete]}
+  # latency: attach a short-lived, self-cleaning netem container
+  - {apiGroups: [""], resources: [pods/ephemeralcontainers], verbs: [patch, update]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: trace-chaos, namespace: default, labels: {app.kubernetes.io/part-of: trace}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: trace-chaos}
+subjects: [{kind: ServiceAccount, name: trace-chaos, namespace: trace-system}]
