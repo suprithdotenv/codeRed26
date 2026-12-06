@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+/* TRACE design tokens. Colour is semantic only:
+   green = healthy · amber = warning · red = critical · blue = informational · violet = AI. */
+@theme {
+  --color-bg: #0a0e17;
+  --color-surface: #0e1421;
+  --color-raised: #131b2b;
+  --color-hover: #18223a;
+  --color-line: #1e293d;
+  --color-line-strong: #2b3955;
+
+  --color-fg: #e4e9f3;
+  --color-muted: #8794ab;
+  --color-dim: #5b6a83;
+
+  --color-ok: #34b98a;
+  --color-warn: #e3a23a;
+  --color-crit: #ee5a5a;
+  --color-info: #4b9bf5;
+  --color-ai: #9b7cf0;
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jbmono), ui-monospace, SFMono-Regular, monospace;
+
+  --radius-card: 8px;
+}
+
+html { color-scheme: dark; }
+body {
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "cv11", "ss01";
+}
+.num { font-variant-numeric: tabular-nums; font-family: var(--font-mono); letter-spacing: -0.01em; }
+.eyebrow { font-size: 10.5px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--color-dim); font-weight: 600; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--color-line-strong); border-radius: 8px; border: 2px solid var(--color-bg); }
+::-webkit-scrollbar-track { background: transparent; }
+:focus-visible { outline: 2px solid var(--color-info); outline-offset: 2px; border-radius: 4px; }
+
+/* React Flow, dark theme alignment */
+.react-flow { --xy-background-color: transparent; --xy-edge-stroke: #34456a; --xy-controls-button-background-color: var(--color-raised);
+  --xy-controls-button-color: var(--color-muted); --xy-controls-button-border-color: var(--color-line);
+  --xy-minimap-background-color: var(--color-surface); }
+.react-flow__attribution { display: none; }
+
+@keyframes shimmer { from { background-position: -200% 0 } to { background-position: 200% 0 } }
+.skeleton { background: linear-gradient(90deg, var(--color-raised) 25%, var(--color-hover) 50%, var(--color-raised) 75%); background-size: 200% 100%; animation: shimmer 1.6s infinite linear; border-radius: 4px; }
+@keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 45%, transparent) } 100% { box-shadow: 0 0 0 7px transparent } }
+.pulse { animation: pulse-ring 1.8s infinite; }
+@media (prefers-reduced-motion: reduce) { .skeleton, .pulse { animation: none; } }

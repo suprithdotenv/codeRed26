@@ -1,0 +1,40 @@
+"use client";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "./api";
+
+const POLL = 15_000; // UI refresh only; the monitoring worker's own interval is 30 s.
+
+export const useOverview = () => useQuery({ queryKey: ["overview"], queryFn: api.overview, refetchInterval: POLL });
+export const useSources = () => useQuery({ queryKey: ["sources"], queryFn: api.sources, refetchInterval: POLL });
+export const useTimeseries = (metric: string, minutes = 60) =>
+  useQuery({ queryKey: ["ts", metric, minutes], queryFn: () => api.timeseries(metric, minutes), refetchInterval: POLL });
+export const useTopology = () => useQuery({ queryKey: ["topology"], queryFn: api.topology, refetchInterval: POLL });
+export const useService = (id: string | null) =>
+  useQuery({ queryKey: ["service", id], queryFn: () => api.service(id!), enabled: !!id });
+export const useIncidents = (params: Record<string, string> = {}) =>
+  useQuery({ queryKey: ["incidents", params], queryFn: () => api.incidents(params), refetchInterval: POLL });
+export const useIncident = (id: string) =>
+  useQuery({ queryKey: ["incident", id], queryFn: () => api.incident(id), refetchInterval: POLL });
+
+export const useAiStatus = () => useQuery({ queryKey: ["ai"], queryFn: api.aiStatus, refetchInterval: 60_000 });
+export const useMonitoring = () => useQuery({ queryKey: ["mon"], queryFn: api.monitoringOverview, refetchInterval: POLL });
+export const useSeries = (service: string, metric: string, minutes = 60) =>
+  useQuery({ queryKey: ["series", service, metric, minutes], queryFn: () => api.series(service, metric, minutes), refetchInterval: POLL, enabled: !!service });
+export const useEdgeCheck = () => useQuery({ queryKey: ["edges"], queryFn: api.topologyEdges, refetchInterval: 60_000 });
+export const useEvidence = (id: string | null) => useQuery({ queryKey: ["evidence", id], queryFn: () => api.evidence(id!), enabled: !!id, refetchInterval: POLL });
+export const useTimeline = (id: string | null) => useQuery({ queryKey: ["timeline", id], queryFn: () => api.timeline(id!), enabled: !!id, refetchInterval: POLL });
+export const useInvestigation = (id: string) =>
+  useQuery({ queryKey: ["investigation", id], queryFn: () => api.investigation(id), refetchInterval: (q) => (q.state.data?.status === "running" ? 2000 : POLL) });
+export const useRemediations = (id: string) => useQuery({ queryKey: ["rem", id], queryFn: () => api.remediations(id), refetchInterval: POLL });
+export const useDecisions = (id: string) => useQuery({ queryKey: ["decisions", id], queryFn: () => api.decisions(id), refetchInterval: POLL });
+export const useRecovery = (id: string) => useQuery({ queryKey: ["recovery", id], queryFn: () => api.recovery(id), refetchInterval: 10_000 });
+export const useEvaluations = () => useQuery({ queryKey: ["evals"], queryFn: api.evaluations });
+
+/** Mutation that refreshes every incident-scoped query afterwards. */
+export function useIncidentMutation<A>(id: string, fn: (a: A) => Promise<unknown>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSettled: () => { for (const k of ["incident", "incidents", "investigation", "evidence", "timeline", "rem", "decisions", "recovery", "overview"]) qc.invalidateQueries({ queryKey: [k] }); },
+  });
+}
