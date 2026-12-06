@@ -1,4 +1,5 @@
 import type {
+  AdminStatus, AuditRow, ClusterOverview, Experiment, ScenarioCatalog,
   AiStatus, AnomalyEventInput, Decision, EvalResult, EventResult, EvidenceBundle, IncidentDetail, IncidentList, InvestigationView,
   MonitoringOverview, Overview, RecoveryView, Remediation, SeriesView, ServiceDetail, SourceStatus, TimelineItem, Topology, TopologyEdgeCheck, TimeSeries,
 } from "./types";
@@ -28,6 +29,15 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  adminStatus: () => req<AdminStatus>("/admin/status"),
+  adminScenarios: () => req<ScenarioCatalog>("/admin/scenarios"),
+  adminCluster: () => req<ClusterOverview>("/admin/cluster"),
+  adminExperiments: () => req<{ items: Experiment[] }>("/admin/experiments?limit=50"),
+  adminAudit: () => req<{ items: AuditRow[] }>("/admin/audit?limit=60"),
+  adminStart: (b: { scenario: string; target: string; duration_s: number; params: Record<string, unknown>; confirm: boolean; confirm_target: string }) =>
+    req<Experiment>("/admin/experiments", { method: "POST", body: JSON.stringify({ ...b, triggered_by: "admin-console" }) }),
+  adminStop: (id: string) => req<Experiment>(`/admin/experiments/${id}/stop`, { method: "POST", body: "{}" }),
+  adminRollback: (id: string) => req<Experiment>(`/admin/experiments/${id}/rollback`, { method: "POST", body: "{}" }),
   overview: () => req<Overview>("/overview"),
   sources: () => req<SourceStatus[]>("/sources"),
   timeseries: (metric: string, minutes = 60) => req<TimeSeries>(`/metrics/timeseries?metric=${metric}&minutes=${minutes}`),

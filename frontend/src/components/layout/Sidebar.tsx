@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, Boxes, FileSearch, FlaskConical, GitBranch, LayoutDashboard, Network, Settings, ShieldAlert, Sparkles, type LucideIcon } from "lucide-react";
+import { Activity, Boxes, FileSearch, FlaskConical, GitBranch, LayoutDashboard, Network, Settings, ShieldAlert, SlidersHorizontal, Sparkles, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Dot, type Tone } from "@/components/ui/primitives";
 import { useOverview } from "@/lib/hooks";
@@ -14,6 +14,7 @@ const NAV: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/investigations", label: "Investigations", icon: Sparkles },
   { href: "/evidence", label: "Evidence", icon: FileSearch },
   { href: "/evaluations", label: "Evaluations", icon: FlaskConical },
+  { href: "/admin", label: "Admin", icon: SlidersHorizontal },
   { href: "/architecture", label: "Architecture", icon: GitBranch },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

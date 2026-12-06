@@ -38,3 +38,14 @@ export function useIncidentMutation<A>(id: string, fn: (a: A) => Promise<unknown
     onSettled: () => { for (const k of ["incident", "incidents", "investigation", "evidence", "timeline", "rem", "decisions", "recovery", "overview"]) qc.invalidateQueries({ queryKey: [k] }); },
   });
 }
+
+/* ---------------------------------------------------------------- Admin Control Center */
+export const useAdminStatus = () => useQuery({ queryKey: ["admin", "status"], queryFn: api.adminStatus, refetchInterval: 10000 });
+export const useAdminScenarios = () => useQuery({ queryKey: ["admin", "scenarios"], queryFn: api.adminScenarios, staleTime: 300000 });
+export const useAdminCluster = () => useQuery({ queryKey: ["admin", "cluster"], queryFn: api.adminCluster, refetchInterval: 4000 });
+export const useAdminExperiments = () => useQuery({ queryKey: ["admin", "experiments"], queryFn: api.adminExperiments, refetchInterval: 3000 });
+export const useAdminAudit = () => useQuery({ queryKey: ["admin", "audit"], queryFn: api.adminAudit, refetchInterval: 8000 });
+export function useAdminMutation<A>(fn: (a: A) => Promise<unknown>) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: fn, onSettled: () => qc.invalidateQueries({ queryKey: ["admin"] }) });
+}

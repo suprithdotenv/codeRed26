@@ -211,3 +211,31 @@ export interface RecoveryView {
 }
 export interface AiStatus { available: boolean; detail: string; model: string | null; max_rounds: number; token_budget: number; note: string | null }
 export type EvalResult = { available: false; reason: string } | ({ available: true } & Record<string, unknown>);
+
+/* ---------------------------------------------------------------- Admin Control Center */
+export interface ScenarioParam { name: string; label: string; type: "int" | "downstream"; min?: number; max?: number; default?: number }
+export interface ScenarioDef {
+  id: string; label: string; summary: string; default_duration_s: number; min_duration_s: number; max_duration_s: number;
+  risk: string; rollback: string; params: ScenarioParam[]; targets: string[]; downstream_options?: Record<string, string[]>; config_faults?: Record<string, string>;
+}
+export interface ScenarioCatalog { scenarios: ScenarioDef[]; allowed_targets: string[]; excluded: Record<string, string> }
+export interface PodRow { name: string; app: string | null; phase: string; ready: boolean; restarts: number; reason: string | null; started_at: string | null; node: string | null }
+export interface ClusterService { service: string; desired: number; available: number; state: "healthy" | "degraded" | "failing"; pods: PodRow[]; restarts: number; faultable: boolean }
+export interface ExperimentStep { t: string; msg: string }
+export interface ExperimentEvent { at: string; type: string | null; reason: string | null; object: string; count: number; message: string }
+export interface ExperimentAlert { incident_id: string; service: string; metric: string; trigger: string; severity: string; kind: "new" | "re-observed"; first_detected_at: string; delay_s: number | null; side_effect?: boolean }
+export interface Experiment {
+  id: string; scenario: string; label: string; target: string; params: Record<string, unknown>; planned_duration_s: number; actual_duration_s: number | null;
+  status: "injecting" | "running" | "rolling_back" | "completed" | "stopped" | "failed" | "rollback_failed";
+  rollback_status: string; recovery_status: string; triggered_by: string; created_at: string; started_at: string | null; deadline_at: string | null;
+  ended_at: string | null; recovered_at: string | null; remaining_s: number | null; applied: Record<string, unknown>; steps: ExperimentStep[];
+  k8s_events: ExperimentEvent[]; detection: { detected: boolean; detected_new?: boolean; alerts: ExperimentAlert[]; first_alert_delay_s: number | null; reason: string | null; preexisting_open?: string[] };
+  incident_ids: string[]; result: string | null; error: string | null; rollback_attempts: number;
+}
+export interface ClusterOverview {
+  nodes: { name: string; ready: boolean; kubelet: string; cpu: string | null; memory_mi: number; conditions: Record<string, string> }[];
+  pods: { total: number; running: number; ready: number; restarts: number; failed: PodRow[] };
+  services: ClusterService[]; healthy: boolean; active_experiment: Experiment | null;
+}
+export interface AdminStatus { chaos_enabled: boolean; active_experiment: string | null; write_path: string; note: string | null }
+export interface AuditRow { id: number; at: string; experiment_id: string | null; actor: string; action: string; outcome: string; detail: Record<string, unknown> }
