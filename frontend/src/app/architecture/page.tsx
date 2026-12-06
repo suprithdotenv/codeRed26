@@ -2,7 +2,7 @@
 import "@xyflow/react/dist/style.css";
 import { Background, BackgroundVariant, Controls, Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeProps } from "@xyflow/react";
 import { useMemo, useState } from "react";
-import { Badge, PageHeader, Panel, type Tone } from "@/components/ui/primitives";
+import { PageHead, Status, type Tone } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 
 type Layer = "app" | "telemetry" | "store" | "engine" | "ai" | "human";
@@ -37,26 +37,26 @@ const E: [string, string, string, string, string?][] = [
 
 const LAYER: Record<Layer, { tone: Tone; ring: string; label: string }> = {
   app: { tone: "neutral", ring: "border-line-strong", label: "Application" },
-  telemetry: { tone: "info", ring: "border-info/40", label: "Telemetry routing" },
-  store: { tone: "info", ring: "border-info/30", label: "Observability backend / store" },
-  engine: { tone: "ok", ring: "border-ok/35", label: "TRACE engine" },
-  ai: { tone: "ai", ring: "border-ai/45", label: "AI investigation" },
-  human: { tone: "warn", ring: "border-warn/40", label: "Human control" },
+  telemetry: { tone: "accent", ring: "border-accent/40", label: "Telemetry routing" },
+  store: { tone: "accent", ring: "border-accent/30", label: "Observability stores" },
+  engine: { tone: "ok", ring: "border-ok/40", label: "TRACE engine" },
+  ai: { tone: "ai", ring: "border-ai/50", label: "AI investigation" },
+  human: { tone: "warn", ring: "border-warn/50", label: "Human control" },
 };
 
 function CompNode({ data }: NodeProps<Node<{ c: Comp; sel: boolean }>>) {
   const { c, sel } = data; const L = LAYER[c.layer];
   const h = "!size-1 !border-0 !bg-transparent";
   return (
-    <div className={cn("w-[190px] rounded-lg border bg-raised px-3 py-2.5", L.ring, sel && "ring-2 ring-info")}>
+    <div className={cn("w-[190px] cursor-pointer rounded-lg border bg-surface px-3 py-2.5", L.ring, sel && "ring-2 ring-accent")}>
       {(["t", "b", "l", "r"] as const).map((p) => (
         <span key={p}>
           <Handle id={p} type="target" position={{ t: Position.Top, b: Position.Bottom, l: Position.Left, r: Position.Right }[p]} className={h} />
           <Handle id={p} type="source" position={{ t: Position.Top, b: Position.Bottom, l: Position.Left, r: Position.Right }[p]} className={h} />
         </span>))}
-      <div className="text-[12.5px] font-semibold">{c.label}</div>
-      <div className="text-[10.5px] text-dim">{c.sub}</div>
-      <div className="mt-1.5">{c.phase === "done" ? <Badge tone="ok" dot>Implemented</Badge> : c.phase === "nokey" ? <Badge tone="warn" dot>Implemented · awaiting API key</Badge> : <Badge>Planned · Phase {c.phase}</Badge>}</div>
+      <div className="text-[13.5px] font-medium">{c.label}</div>
+      <div className="text-[12px] text-dim">{c.sub}</div>
+      <div className="mt-1.5 text-[12px]">{c.phase === "done" ? <Status tone="ok">Built</Status> : c.phase === "nokey" ? <Status tone="warn">Built, needs an API key</Status> : <Status tone="neutral">Planned, phase {c.phase}</Status>}</div>
     </div>
   );
 }
@@ -68,34 +68,37 @@ export default function ArchitecturePage() {
     nodes: C.map<Node>((c) => ({ id: c.id, type: "comp", position: { x: c.x, y: c.y }, data: { c, sel: c.id === sel } })),
     edges: E.map<Edge>(([s, t, sh, th, label], i) => ({
       id: `e${i}`, source: s, target: t, sourceHandle: sh, targetHandle: th, label, type: "smoothstep",
-      markerEnd: { type: MarkerType.ArrowClosed, color: "#4a5d85", width: 14, height: 14 },
-      style: { stroke: s === sel || t === sel ? "#4b9bf5" : "#34456a", strokeWidth: s === sel || t === sel ? 2 : 1.2, strokeDasharray: t === "sqlite" ? "4 4" : undefined },
-      labelStyle: { fill: "#8794ab", fontSize: 10 }, labelBgStyle: { fill: "#0a0e17" },
+      markerEnd: { type: MarkerType.ArrowClosed, color: "#b9b5a5", width: 14, height: 14 },
+      style: { stroke: s === sel || t === sel ? "#4a3fd1" : "#b9b5a5", strokeWidth: s === sel || t === sel ? 2 : 1.2, strokeDasharray: t === "sqlite" ? "4 4" : undefined },
+      labelStyle: { fill: "#6c6b78", fontSize: 11 }, labelBgStyle: { fill: "#f5f4f0" },
     })),
   }), [sel]);
   const c = C.find((x) => x.id === sel)!;
   const talks = [...new Set(E.filter(([s, t]) => s === sel || t === sel).map(([s, t]) => (s === sel ? t : s)))].map((id) => C.find((x) => x.id === id)!);
 
+  const status = c.phase === "done" ? <Status tone="ok">Built and running in this repository</Status> : c.phase === "nokey" ? <Status tone="warn">Built, waiting for an API key</Status> : <Status tone="neutral">Planned for phase {c.phase}</Status>;
   return (
     <>
-      <PageHeader title="System architecture" subtitle="The agreed TRACE workflow (PDF §4). Click a component. Badges show what exists in this repository today versus what is still planned." />
-      <div className="flex gap-3">
-        <Panel className="min-w-0 flex-1" bodyClassName="p-0" title="End-to-end flow"
-          actions={<div className="flex gap-1.5">{(["app", "store", "engine", "ai", "human"] as Layer[]).map((l) => <Badge key={l} tone={LAYER[l].tone}>{LAYER[l].label}</Badge>)}</div>}>
-          <div className="h-[calc(100vh-230px)] min-h-[560px]">
-            <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: 0.08 }} nodesDraggable={false} nodesConnectable={false}
+      <PageHead title="Architecture" lede="How a symptom becomes a verified diagnosis. Select a part to see what it takes in and produces, and whether it exists in this repository yet." />
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div>
+          <div className="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-[13px]">{(["app", "store", "engine", "ai", "human"] as Layer[]).map((l) => <Status key={l} tone={LAYER[l].tone}>{LAYER[l].label}</Status>)}</div>
+          <div className="h-[760px] overflow-hidden rounded-card border border-line bg-surface">
+            <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: 0.08 }} nodesDraggable={false} nodesConnectable={false} zoomOnScroll={false} preventScrolling={false}
               onNodeClick={(_, n) => setSel(n.id)} proOptions={{ hideAttribution: true }}>
-              <Background variant={BackgroundVariant.Dots} gap={22} size={1} color="#1e293d" /><Controls showInteractive={false} />
+              <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="#d9d6ca" /><Controls showInteractive={false} position="top-right" />
             </ReactFlow>
           </div>
-        </Panel>
-        <Panel className="w-[320px] shrink-0 self-start" title={c.label} actions={c.phase === "done" ? <Badge tone="ok" dot>Implemented</Badge> : c.phase === "nokey" ? <Badge tone="warn" dot>Awaiting API key</Badge> : <Badge>Phase {c.phase}</Badge>}>
-          <p className="text-[12.5px] text-muted">{c.does}</p>
-          <div className="eyebrow mb-1 mt-4">Data in</div><ul className="space-y-1 text-[12px]">{c.inputs.map((i) => <li key={i}>• {i}</li>)}</ul>
-          <div className="eyebrow mb-1 mt-4">Produces</div><ul className="space-y-1 text-[12px]">{c.outputs.map((i) => <li key={i}>• {i}</li>)}</ul>
-          <div className="eyebrow mb-1.5 mt-4">Communicates with</div>
-          <div className="flex flex-wrap gap-1">{talks.map((t) => <button key={t.id} onClick={() => setSel(t.id)}><Badge tone="info">{t.label}</Badge></button>)}</div>
-        </Panel>
+        </div>
+        <aside className="lg:sticky lg:top-8 lg:self-start" aria-live="polite">
+          <h2 className="t-h2 text-[18px]">{c.label}</h2>
+          <div className="mt-1.5 text-[13.5px]">{status}</div>
+          <p className="mt-4 text-[14px] text-muted">{c.does}</p>
+          <h3 className="t-h2 mb-1.5 mt-6">Takes in</h3><ul className="list-disc space-y-1 pl-5 text-[14px] text-muted">{c.inputs.map((i) => <li key={i}>{i}</li>)}</ul>
+          <h3 className="t-h2 mb-1.5 mt-6">Produces</h3><ul className="list-disc space-y-1 pl-5 text-[14px] text-muted">{c.outputs.map((i) => <li key={i}>{i}</li>)}</ul>
+          <h3 className="t-h2 mb-2 mt-6">Connected to</h3>
+          <div className="flex flex-wrap gap-1.5">{talks.map((t) => <button key={t.id} onClick={() => setSel(t.id)} className="rounded-md bg-tint px-2 py-1 text-[13px] hover:bg-hover">{t.label}</button>)}</div>
+        </aside>
       </div>
     </>
   );
