@@ -14,11 +14,12 @@ scripts/stop_all.sh
 
 ## What the page shows
 
-* **Cluster overview** – node readiness, pods running / failed, container restarts, healthy services, active experiment (live, polled every 4 s from the Kubernetes API).
-* **Active experiment** – progress bar, auto-rollback countdown, timeline, *Stop & roll back* / *Roll back*.
-* **Fault scenarios** – pick scenario, target and bounded parameters; *Review & inject* opens a confirmation dialog (typed service name + acknowledgement). Launching is disabled while another experiment is active, the backend has injection disabled, or the target is not healthy.
-* **Service & pod status** – per deployment state, ready/desired, restarts, current pod problems. `redis-cart` and `loadgenerator` are shown as *protected*.
-* **Experiment history** – id, fault, target, start, planned/actual duration, who, status, rollback, recovery, TRACE detection; expand a row for parameters, timeline, Kubernetes events and the alerts TRACE raised (linked to the incidents).
+The page is called **Control center** in the UI and is split into four tabs so that configuring, running and recovering never share a screen.
+
+* **Run an experiment** – choose a fault, then set the target and bounded parameters. The panel states *what it will do* and *how it is undone*. *Review and inject* opens a confirmation dialog (typed service name plus acknowledgement). Injection is disabled, with the reason shown, while another experiment is active, the target is not healthy, or a value is out of range.
+* **Live run** (replaces the first tab while an experiment is active, and a banner links to it from other tabs) – a four-phase track (inject, watch TRACE, roll back, verify recovery), a countdown to the automatic rollback, *Stop and roll back now* or *Retry rollback*, what TRACE has noticed (read from stored alerts) and the controller's step log.
+* **History** – one row per experiment; expand for parameters, the step log, Kubernetes events and the alerts TRACE raised, each linked to its incident.
+* **Cluster** – node readiness, pods, restarts and per-deployment state. `redis-cart` and `loadgenerator` are shown as *protected*.
 * **Audit log** – every start, rejection, rollback and finalization.
 
 ## Scenarios

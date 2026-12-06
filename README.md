@@ -12,8 +12,8 @@ TRACE detects anomalies in a running microservice system (Online Boutique on a l
 | Redaction (before Loki, and again before Gemini) | Implemented, tested, verified live (0 leaks in 2000 sampled lines) |
 | Gemini investigation loop (≤ 3 rounds) + claim verification | Implemented and protocol-tested with a **mocked transport**; **never run against real Gemini** (no key) |
 | Approval workflow, safety gate, dry run, recovery verification | Implemented; exercised through the UI against live telemetry |
-| Frontend (9 pages + review/recovery) | Wired to the real API; browser-verified (see `docs/verification/REPORT.md`) |
-| Admin Control Center (`/admin`): 5 predefined faults, history, audit, rollback | Implemented and tested live (`docs/ADMIN_CONTROL_CENTER.md`, `docs/verification/ADMIN_VERIFICATION.md`) |
+| Frontend (redesigned: overview, services, monitoring, incidents, investigations, evidence, control center, architecture, evaluation, settings) | Wired to the real API; browser-verified (see `docs/verification/FRONTEND_REDESIGN.md`) |
+| Control center (`/admin`): 5 predefined faults, history, audit, rollback | Implemented and tested live (`docs/ADMIN_CONTROL_CENTER.md`, `docs/verification/ADMIN_VERIFICATION.md`) |
 | Evaluation vs. one-shot Gemini baseline | **Not run.** Needs a Gemini key/model; harness not written |
 
 ## Run

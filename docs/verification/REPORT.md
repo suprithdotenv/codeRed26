@@ -19,7 +19,7 @@ scripts/stop_all.sh
 
 ## Browser inspection (Playwright + Chrome, 1440×900 and 820×1100)
 
-Screenshots: `docs/verification/screenshots/` (45 files; `*-empty-*` = no incidents, `*-data-*` = with incidents, `flow-*` = interaction sequence).
+Screenshots: `docs/verification/screenshots/` (redesigned UI; see `FRONTEND_REDESIGN.md`).
 
 | Page | Result |
 |------|--------|
