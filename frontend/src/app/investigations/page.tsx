@@ -1,35 +1,56 @@
 "use client";
 import Link from "next/link";
-import { Sparkles } from "lucide-react";
-import { Badge, EmptyState, ErrorState, Mono, PageHeader, Panel, SeverityBadge, Skeleton } from "@/components/ui/primitives";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { InvestigationWorkspace } from "@/components/domain/investigation";
+import { Empty, IncidentState, PageHead, Problem, SeverityStatus, Skeleton, Status } from "@/components/ui/primitives";
 import { useAiStatus, useIncidents } from "@/lib/hooks";
+import { bySeverityThenRecent } from "@/lib/incident";
+import { cn, fmtTime } from "@/lib/utils";
 
 export default function InvestigationsPage() {
+  const router = useRouter();
+  const path = usePathname();
+  const q = useSearchParams();
   const { data, error, isLoading } = useIncidents();
   const ai = useAiStatus();
+  const items = [...(data?.items ?? [])].sort(bySeverityThenRecent);
+  const sel = q.get("i") ?? items.find((i) => i.status === "awaiting_review" || i.status === "investigating")?.id ?? items[0]?.id ?? null;
+  const cur = items.find((i) => i.id === sel);
+
   return (
     <>
-      <PageHeader title="Gemini investigation studio" subtitle="Iterative, evidence-grounded investigation: Gemini proposes evidence requests, the backend validates and executes them, up to 3 rounds." />
-      <Panel className="mb-3" title="Gemini status" icon={Sparkles} tone="ai" actions={ai.data && <Badge tone={ai.data.available ? "ok" : "warn"} dot>{ai.data.available ? "configured" : "not configured"}</Badge>}>
-        {ai.error ? <ErrorState error={ai.error} /> : !ai.data ? <Skeleton className="h-10" /> : (
-          <div className="text-[12.5px] text-muted">
-            {ai.data.available ? <>Model <Mono className="text-fg">{ai.data.model}</Mono> · max {ai.data.max_rounds} rounds · token budget {ai.data.token_budget.toLocaleString()} per investigation.</>
-              : <><b className="font-medium text-warn">AI investigation unavailable:</b> {ai.data.detail}. {ai.data.note}</>}
-          </div>
-        )}
-        <ol className="mt-3 grid gap-2 text-[12px] text-muted md:grid-cols-5">
-          {["Bounded, redacted evidence package → Gemini", "Ranked hypotheses + cited evidence IDs", "Gemini requests specific extra evidence", "Backend validates scope & runs read-only query", "Updated hypotheses (max 3 rounds), then verification"].map((s, i) => (
-            <li key={s} className="rounded-md border border-line bg-raised/40 p-2.5"><div className="num mb-1 text-[10.5px] text-ai">STEP {i + 1}</div>{s}</li>))}
-        </ol>
-      </Panel>
-      <Panel title="Incidents" bodyClassName="p-0">
-        {error ? <div className="p-3.5"><ErrorState error={error} /></div> : isLoading ? <div className="p-3.5"><Skeleton className="h-16" /></div> : !data?.items.length ? <EmptyState title="No incidents">Nothing to investigate. Incidents appear when the monitoring worker detects an anomaly or an engineer submits an alert.</EmptyState> : (
-          <ul className="divide-y divide-line">{data.items.map((i) => (
-            <li key={i.id}><Link href={`/incidents/${i.id}`} className="flex items-center gap-3 px-3.5 py-2.5 hover:bg-raised/60">
-              <span className="font-mono text-[11.5px] text-info">{i.id}</span><span className="flex-1">{i.title}</span><Mono className="text-dim">{i.service}</Mono><SeverityBadge severity={i.severity} />
-              <Badge tone="neutral">{i.status.replace("_", " ")}</Badge><Badge tone={i.engineer_decision ? "ok" : "neutral"}>decision: {i.engineer_decision ?? "none"}</Badge></Link></li>))}</ul>
-        )}
-      </Panel>
+      <PageHead title="Investigations"
+        lede={ai.data?.available ? `The model proposes causes and asks for more evidence, up to ${ai.data.max_rounds} rounds. TRACE checks every claim against the original records.` : "Causes proposed by the model, and the evidence that supports or contradicts them, with every claim checked against the original records."} />
+      {error ? <Problem error={error} /> : isLoading ? <Skeleton className="h-72" /> : !items.length ? <Empty title="Nothing to investigate">Investigations start from incidents, and no incident has been recorded yet.</Empty> : (
+        <div className="grid gap-10 lg:grid-cols-[280px_minmax(0,1fr)]">
+          <nav aria-label="Incidents" className="lg:sticky lg:top-8 lg:self-start">
+            <ul className="divide-y divide-line border-y border-line">
+              {items.map((i) => (
+                <li key={i.id}>
+                  <button onClick={() => router.replace(`${path}?i=${i.id}`, { scroll: false })} aria-current={i.id === sel}
+                    className={cn("block w-full px-3 py-3 text-left transition-colors", i.id === sel ? "bg-surface" : "hover:bg-tint")}>
+                    <span className="block text-[14px] font-medium leading-snug">{i.title}</span>
+                    <span className="mt-1 flex items-center justify-between gap-2"><span className="id text-dim">{i.id}</span><IncidentState status={i.status} /></span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <section aria-label="Investigation" className="min-w-0">
+            {cur && (
+              <>
+                <header className="mb-8 border-b border-line pb-6">
+                  <h2 className="font-display text-[22px] font-semibold leading-tight tracking-tight">{cur.title}</h2>
+                  <p className="t-meta mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1"><SeverityStatus severity={cur.severity} /><span>Origin {cur.service}</span><span>First detected {fmtTime(cur.first_detected_at)}</span>
+                    <Status tone={cur.engineer_decision === "confirm" || cur.engineer_decision === "correct" ? "ok" : "neutral"}>{cur.engineer_decision ? ({ confirm: "You confirmed it", correct: "You corrected it", reject: "You rejected it" } as Record<string, string>)[cur.engineer_decision] : "No decision yet"}</Status></p>
+                  <Link href={`/incidents/${cur.id}`} className="mt-3 inline-block text-[13.5px] text-accent hover:underline">Open the full incident</Link>
+                </header>
+                <InvestigationWorkspace id={cur.id} />
+              </>
+            )}
+          </section>
+        </div>
+      )}
     </>
   );
 }
