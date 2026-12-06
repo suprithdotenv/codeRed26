@@ -1,0 +1,35 @@
+# secrets / local config
+.env
+.env.*
+!.env.example
+
+# runtime state
+.run/
+*.db
+*.db-journal
+*.log
+evaluation/snapshots/
+evaluation/results/
+
+# python
+backend/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# node / next
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+npm-debug.log*
+
+# editor / os
+.DS_Store
+.idea/
+.vscode/
+
+# not redistributed: organizer-supplied specification and tooling notes
+docs/TRACE_PROJECT_DETAILS.pdf
+frontend/AGENTS.md
