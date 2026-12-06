@@ -23,3 +23,17 @@ export function fmtNum(v: number | null | undefined, digits = 1) {
   if (v === null || v === undefined || Number.isNaN(v)) return "—";
   return Math.abs(v) >= 1000 ? v.toLocaleString("en", { maximumFractionDigits: 0 }) : v.toFixed(digits);
 }
+
+export function fmtDur(s: number | null | undefined) {
+  if (s == null) return "—";
+  if (s >= 3600) return `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m`;
+  if (s >= 60 && Math.round(s) % 60 === 0) return `${Math.round(s) / 60} min`;
+  return s >= 60 ? `${Math.floor(s / 60)}m ${Math.round(s % 60)}s` : `${Math.round(s)}s`;
+}
+
+/** Age of an ISO time as a short phrase, e.g. "12 min". */
+export function span(iso?: string | null, until?: string | null) {
+  if (!iso) return "—";
+  const s = Math.max(0, ((until ? new Date(until).getTime() : Date.now()) - new Date(iso).getTime()) / 1000);
+  return fmtDur(s);
+}

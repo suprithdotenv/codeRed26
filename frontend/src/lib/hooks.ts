@@ -1,5 +1,6 @@
 "use client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSyncExternalStore } from "react";
 import { api } from "./api";
 
 const POLL = 15_000; // UI refresh only; the monitoring worker's own interval is 30 s.
@@ -48,4 +49,13 @@ export const useAdminAudit = () => useQuery({ queryKey: ["admin", "audit"], quer
 export function useAdminMutation<A>(fn: (a: A) => Promise<unknown>) {
   const qc = useQueryClient();
   return useMutation({ mutationFn: fn, onSettled: () => qc.invalidateQueries({ queryKey: ["admin"] }) });
+}
+
+/** True while the viewport matches a media query. Used to swap a graph for a list on phones, never to hide data. */
+export function useMedia(query: string) {
+  return useSyncExternalStore(
+    (cb) => { const m = window.matchMedia(query); m.addEventListener("change", cb); return () => m.removeEventListener("change", cb); },
+    () => window.matchMedia(query).matches,
+    () => false,
+  );
 }

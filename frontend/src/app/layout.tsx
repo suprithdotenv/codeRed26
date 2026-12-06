@@ -1,27 +1,25 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
+import { Bricolage_Grotesque, Instrument_Sans, JetBrains_Mono } from "next/font/google";
 import { Suspense } from "react";
 import "./globals.css";
 import { Providers } from "@/components/layout/Providers";
-import { Sidebar } from "@/components/layout/Sidebar";
+import { Shell } from "@/components/layout/Shell";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
+const display = Bricolage_Grotesque({ subsets: ["latin"], variable: "--font-bricolage", axes: ["opsz", "wdth"] });
+const sans = Instrument_Sans({ subsets: ["latin"], variable: "--font-instrument" });
 const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jbmono" });
 
 export const metadata: Metadata = {
-  title: "TRACE — Evidence-grounded incident investigation",
+  title: "TRACE: evidence-grounded incident investigation",
   description: "Detect, investigate and verify microservice incidents against original telemetry.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${inter.variable} ${mono.variable}`}>
+    <html lang="en" className={`${display.variable} ${sans.variable} ${mono.variable}`}>
       <body>
         <Providers>
-          <div className="flex min-h-screen">
-            <Suspense fallback={<aside className="w-[218px] shrink-0 border-r border-line bg-surface" />}><Sidebar /></Suspense>
-            <main className="min-w-0 flex-1 px-7 py-6"><Suspense fallback={<div className="skeleton h-64" />}>{children}</Suspense></main>
-          </div>
+          <Suspense fallback={<div className="min-h-screen" />}><Shell>{children}</Shell></Suspense>
         </Providers>
       </body>
     </html>

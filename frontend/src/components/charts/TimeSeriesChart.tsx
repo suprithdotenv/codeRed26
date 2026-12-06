@@ -1,48 +1,34 @@
 "use client";
-import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { AlertTriangle, DatabaseZap } from "lucide-react";
+import { Area, AreaChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { TimeSeries } from "@/lib/types";
-import { SourceStateBadge } from "@/components/ui/primitives";
 import { fmtNum } from "@/lib/utils";
 
-const COLOR: Record<string, string> = { error_rate: "#ee5a5a", latency_p95: "#4b9bf5", throughput: "#34b98a", cpu: "#8794ab", memory: "#8794ab" };
+const INK = "#1b1a21", AXIS = "#656471", ACCENT = "#4a3fd1", CRIT = "#b8372a";
 
-/** Renders ONLY what the backend returned. Non-OK states render an explanation, never a fabricated line. */
-export function TimeSeriesChart({ series, height: h = 168 }: { series?: TimeSeries; height?: number }) {
-  let height = h;
+/** Renders ONLY what the backend returned. A source that returned nothing is explained, never drawn as a flat line. */
+export function TimeSeriesChart({ series, height = 120, tone = "accent", axes = false }: { series?: TimeSeries; height?: number; tone?: "accent" | "crit"; axes?: boolean }) {
   if (!series) return <div className="skeleton w-full" style={{ height }} />;
-  if (series.state !== "OK" && series.points.length === 0) {
-    height = Math.min(height, 88);
-    const Icon = series.state === "ERROR" ? AlertTriangle : DatabaseZap;
+  if (series.points.length === 0) {
     return (
-      <div className="flex flex-col items-start justify-center gap-1.5 rounded-md border border-dashed border-line-strong px-4" style={{ height }}>
-        <div className="flex items-center gap-2"><Icon className="size-3.5 text-dim" /><SourceStateBadge state={series.state} /></div>
-        <p className="max-w-sm text-[12px] text-muted">{series.reason}</p>
+      <div className="flex items-center rounded-lg border border-dashed border-line-strong px-4 text-[13px] text-muted" style={{ height }}>
+        {series.reason ?? "No samples in this window. That does not mean the service is healthy."}
       </div>
     );
   }
-  const color = COLOR[series.metric] ?? "#4b9bf5";
+  const color = tone === "crit" ? CRIT : ACCENT;
   const data = series.points.map((p) => ({ t: new Date(p.t).getTime(), v: p.v }));
-  const id = `g-${series.metric}`;
+  const id = `g-${series.metric}-${tone}`;
   return (
-    <div style={{ height }}>
+    <div style={{ height }} role="img" aria-label={`${series.label}: ${series.current != null ? fmtNum(series.current, 2) + " " + series.unit : "no current value"}`}>
       <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={data} margin={{ top: 6, right: 4, bottom: 0, left: -18 }}>
-          <defs>
-            <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={color} stopOpacity={0.22} />
-              <stop offset="100%" stopColor={color} stopOpacity={0} />
-            </linearGradient>
-          </defs>
-          <CartesianGrid stroke="#1e293d" strokeDasharray="2 4" vertical={false} />
-          <XAxis dataKey="t" type="number" domain={["dataMin", "dataMax"]} tickLine={false} axisLine={false} minTickGap={48}
-            tick={{ fill: "#5b6a83", fontSize: 10 }} tickFormatter={(t) => new Date(t).toISOString().slice(11, 16)} />
-          <YAxis tickLine={false} axisLine={false} width={46} tick={{ fill: "#5b6a83", fontSize: 10 }} tickFormatter={(v) => fmtNum(v, 1)} />
-          {series.baseline !== null && <ReferenceLine y={series.baseline} stroke="#34b98a" strokeDasharray="4 4" strokeOpacity={0.55} />}
-          <Tooltip cursor={{ stroke: "#2b3955" }} contentStyle={{ background: "#131b2b", border: "1px solid #2b3955", borderRadius: 6, fontSize: 11.5 }}
-            labelFormatter={(t) => new Date(t as number).toISOString().slice(11, 19) + "Z"}
-            formatter={(v) => [`${fmtNum(v as number, 2)} ${series.unit}`, series.label]} />
-          <Area dataKey="v" type="monotone" stroke={color} strokeWidth={1.6} fill={`url(#${id})`} isAnimationActive={false} />
+        <AreaChart data={data} margin={{ top: 6, right: 2, bottom: 0, left: axes ? -14 : 0 }}>
+          <defs><linearGradient id={id} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={color} stopOpacity={0.16} /><stop offset="100%" stopColor={color} stopOpacity={0} /></linearGradient></defs>
+          <XAxis dataKey="t" type="number" domain={["dataMin", "dataMax"]} hide={!axes} tickLine={false} axisLine={false} minTickGap={56} tick={{ fill: AXIS, fontSize: 11 }} tickFormatter={(t) => new Date(t).toISOString().slice(11, 16)} />
+          <YAxis hide={!axes} tickLine={false} axisLine={false} width={44} tick={{ fill: AXIS, fontSize: 11 }} tickFormatter={(v) => fmtNum(v, 1)} domain={[0, "auto"]} />
+          {series.baseline !== null && <ReferenceLine y={series.baseline} stroke={AXIS} strokeDasharray="3 4" strokeOpacity={0.6} />}
+          <Tooltip cursor={{ stroke: "#cdcabd" }} contentStyle={{ background: "#fff", border: "1px solid #e3e1d9", borderRadius: 8, fontSize: 12.5, color: INK, boxShadow: "none" }}
+            labelFormatter={(t) => new Date(t as number).toISOString().slice(11, 19) + " UTC"} formatter={(v) => [`${fmtNum(v as number, 2)} ${series.unit}`, series.label]} />
+          <Area type="monotone" dataKey="v" stroke={color} strokeWidth={1.8} fill={`url(#${id})`} dot={false} isAnimationActive={false} />
         </AreaChart>
       </ResponsiveContainer>
     </div>
