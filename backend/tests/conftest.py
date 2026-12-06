@@ -10,3 +10,5 @@ for name in ("PROMETHEUS", "LOKI", "JAEGER", "KUBERNETES"):
 os.environ["TRACE_KUBERNETES_ENABLED"] = "true"
 os.environ["TRACE_GEMINI_API_KEY"] = ""
 os.environ["TRACE_GEMINI_MODEL"] = ""
+os.environ["TRACE_CHAOS_ENABLED"] = "true"
+os.environ["TRACE_CHAOS_RECOVERY_TIMEOUT_S"] = "3"
