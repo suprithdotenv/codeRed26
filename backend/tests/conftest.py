@@ -1,0 +1,12 @@
+"""Runs before any test module imports the app, so NO test can ever touch the real database or live telemetry.
+(An earlier test module imported app code before the temp DB was configured; this file makes that impossible.)"""
+import os
+import tempfile
+
+_tmp = tempfile.mkdtemp(prefix="trace-test-")
+os.environ["TRACE_DATABASE_URL"] = f"sqlite:///{_tmp}/t.db"
+for name in ("PROMETHEUS", "LOKI", "JAEGER", "KUBERNETES"):
+    os.environ[f"TRACE_{name}_URL"] = "http://127.0.0.1:1"  # guaranteed unreachable
+os.environ["TRACE_KUBERNETES_ENABLED"] = "true"
+os.environ["TRACE_GEMINI_API_KEY"] = ""
+os.environ["TRACE_GEMINI_MODEL"] = ""
