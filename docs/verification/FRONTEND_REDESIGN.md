@@ -31,3 +31,18 @@ Each page has one purpose and one focal point; secondary detail is disclosed on 
 * Gemini is not configured, so the AI evidence-chain view was verified only in its not-configured and empty states, not with real hypotheses.
 * The Architecture graph remains dense by nature.
 * The captures in `docs/verification/screenshots/` replace the earlier set (`desktop-*`, `tablet-*`, `mobile-*`, `flow-*`).
+
+## Command Center (reference-matched rebuild)
+
+`/` is the Knowledge Graph. Layout and visual language follow the supplied reference: lavender-white canvas, labelled sidebar with six areas,
+top bar (search, cluster, live status, incident bell, New Investigation), stat tiles, a hub-and-spoke service graph with pill nodes and curved
+directional edges, a contextual service panel (Overview / Metrics / Logs / Traces / Cluster), an incident timeline and key metrics.
+
+Every value is read from the existing API. Where the API cannot supply something, the UI says so instead of inventing it:
+
+- 24h and 7d range buttons are disabled: Prometheus history served by TRACE is 6 h system-wide and 2 h per service.
+- "Suspected cause" is labelled *Structural*: it is derived from alerts and the dependency map. AI Insights only appears when a model has produced a hypothesis.
+- The red dashed edges join dependencies whose two ends are both alerting. The arrow is the call direction, not a claim about cause.
+- No user card or theme toggle: the app has no accounts and dark mode is deferred.
+
+Screenshots: `command-center-*.png`, and `command-center-vs-reference.png` (reference above, implementation below).
