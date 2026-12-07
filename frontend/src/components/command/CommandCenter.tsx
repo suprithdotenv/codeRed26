@@ -190,7 +190,7 @@ export function CommandCenter() {
     <div className="space-y-4 bg-bg p-4 lg:p-6">
       {hero}
       {phone ? phoneMap : map}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">{incidentCard}{others}</div>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">{incidentCard}{others}</div>
     </div>
   );
 }
