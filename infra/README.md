@@ -28,7 +28,7 @@ Rule: deploy one component, run its smoke test, record real usage, only then con
 
 | # | Component | Memory request / limit | Retention | Smoke test |
 |---|-----------|------------------------|-----------|------------|
-| 1 | Jaeger all-in-one (OTLP in, memory store, 20k traces) | 128Mi / 384Mi | in-memory, lost on restart | `/api/services` responds |
+| 1 | Jaeger all-in-one (OTLP in, memory store, 2k traces) | 128Mi / 640Mi | in-memory, lost on restart | `/api/services` responds |
 | 2 | Prometheus (+ kubelet/cAdvisor scrape, 2h retention) | 256Mi / 640Mi | 2h | `up` query returns series |
 | 3 | kube-state-metrics | 32Mi / 96Mi | - | `kube_pod_status_phase` query |
 | 4 | Loki single-binary, filesystem | 128Mi / 384Mi | 6h | `/ready`, push+query a probe line |
