@@ -1,0 +1,138 @@
+# Kubernetes events collector (Member 2). Watches core/v1 Events in the application namespace and stores them in
+# Loki, so TRACE keeps event history for Loki's retention (6 h) instead of the API server's ~1 h.
+#
+#   k8sobjects (watch events) -> shape one readable line per event + redact IPs -> Loki (OTLP)
+#
+# Loki stream labels:  service_name="k8s-events", k8s_namespace_name=<ns>, k8s_deployment_name=<owning deployment>
+# Structured metadata: k8s_event_uid, k8s_event_reason, k8s_event_type, k8s_event_count, k8s_object_kind, k8s_object_name
+# Query example:       {service_name="k8s-events", k8s_deployment_name="paymentservice"}
+#
+# Separate from the trace gateway (50-otel-gateway.yaml) so it can be added or removed without touching it.
+# Apply:    kubectl apply -f infra/observability/70-otel-k8s-events.yaml
+# Remove:   kubectl delete -f infra/observability/70-otel-k8s-events.yaml
+# Budget:   32Mi request / 128Mi limit. Exactly one replica (more would store every event twice).
+# NOTE: "$${1}" is the collector's escape for a literal "${1}" regex back-reference.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: otel-k8s-events, namespace: observability, labels: {app.kubernetes.io/part-of: trace-observability}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: trace-otel-k8s-events, labels: {app.kubernetes.io/part-of: trace-observability}}
+rules:
+- apiGroups: [""]
+  resources: [events]
+  verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: trace-otel-k8s-events, labels: {app.kubernetes.io/part-of: trace-observability}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: trace-otel-k8s-events}
+subjects: [{kind: ServiceAccount, name: otel-k8s-events, namespace: observability}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: otel-k8s-events-config, namespace: observability}
+data:
+  config.yaml: |
+    extensions:
+      health_check: {endpoint: 0.0.0.0:13133}
+    receivers:
+      k8sobjects:
+        auth_type: serviceAccount
+        objects:
+        - name: events
+          mode: watch
+          namespaces: [default]
+    processors:
+      memory_limiter: {check_interval: 2s, limit_mib: 100, spike_limit_mib: 25}
+      transform/shape:
+        error_mode: ignore
+        log_statements:
+        - context: log
+          statements:
+          # watch mode body = {"type": ADDED|MODIFIED|DELETED, "object": <core/v1 Event>}
+          - set(attributes["k8s.event.uid"], body["object"]["metadata"]["uid"])
+          - set(attributes["k8s.event.reason"], body["object"]["reason"])
+          - set(attributes["k8s.event.type"], body["object"]["type"])
+          - set(attributes["k8s.event.count"], body["object"]["count"])
+          - set(attributes["k8s.object.kind"], body["object"]["involvedObject"]["kind"])
+          - set(attributes["k8s.object.name"], body["object"]["involvedObject"]["name"])
+          - set(attributes["k8s.event.message"], body["object"]["message"])
+          - set(attributes["k8s.namespace.name"], body["object"]["metadata"]["namespace"])
+          - set(attributes["k8s.event.reason"], "Unknown") where attributes["k8s.event.reason"] == nil
+          - set(attributes["k8s.event.type"], "Normal") where attributes["k8s.event.type"] == nil
+          - set(attributes["k8s.event.count"], 1) where attributes["k8s.event.count"] == nil
+          - set(attributes["k8s.object.kind"], "Object") where attributes["k8s.object.kind"] == nil
+          - set(attributes["k8s.object.name"], "unknown") where attributes["k8s.object.name"] == nil
+          - set(attributes["k8s.event.message"], "") where attributes["k8s.event.message"] == nil
+          # Owning Deployment, derived from the object name
+          # (Pod <deploy>-<rs-hash>-<5 chars>, ReplicaSet <deploy>-<rs-hash>, Deployment <deploy>).
+          - set(attributes["k8s.deployment.name"], attributes["k8s.object.name"])
+          - replace_pattern(attributes["k8s.deployment.name"], "^(.+)-[a-z0-9]{5,10}-[a-z0-9]{5}$", "$${1}") where attributes["k8s.object.kind"] == "Pod"
+          - replace_pattern(attributes["k8s.deployment.name"], "^(.+)-[a-z0-9]{8,10}$", "$${1}") where attributes["k8s.object.kind"] == "ReplicaSet"
+          # One readable line: "Warning BackOff Pod/paymentservice-7d9f8c6b5-abcde: Back-off restarting failed container (count 5)"
+          - set(body, Concat([attributes["k8s.event.type"], attributes["k8s.event.reason"], Concat([attributes["k8s.object.kind"], "/", attributes["k8s.object.name"], ":"], ""), attributes["k8s.event.message"], Concat(["(count ", attributes["k8s.event.count"], ")"], "")], " "))
+          - delete_key(attributes, "k8s.event.message")
+          # Event messages carry pod IPs (probe failures); redact like the log pipeline does (60-otel-logs.yaml).
+          - replace_pattern(body, "[0-9]{1,3}([.][0-9]{1,3}){3}", "[REDACTED_IP]")
+          - set(time, Now()) where time_unix_nano == 0
+      # Loki stream labels come from RESOURCE attributes. Events are per-record, so move namespace/deployment to the
+      # resource and regroup records by them (setting resource attributes from a log record would overwrite them for
+      # every other record that shares the resource).
+      groupbyattrs/stream:
+        keys: [k8s.namespace.name, k8s.deployment.name]
+      transform/stream:
+        error_mode: ignore
+        log_statements:
+        - context: resource
+          statements:
+          - set(attributes["service.name"], "k8s-events")
+      batch: {timeout: 2s}
+    exporters:
+      otlphttp/loki:
+        endpoint: http://loki.observability:3100/otlp
+    service:
+      extensions: [health_check]
+      telemetry:
+        metrics: {address: 0.0.0.0:8888}
+      pipelines:
+        logs:
+          receivers: [k8sobjects]
+          processors: [memory_limiter, transform/shape, groupbyattrs/stream, transform/stream, batch]
+          exporters: [otlphttp/loki]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: otel-k8s-events, namespace: observability, labels: {app: otel-k8s-events, app.kubernetes.io/part-of: trace-observability}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}   # never two watchers at once
+  selector: {matchLabels: {app: otel-k8s-events}}
+  template:
+    metadata: {labels: {app: otel-k8s-events}}
+    spec:
+      serviceAccountName: otel-k8s-events
+      containers:
+      - name: collector
+        image: otel/opentelemetry-collector-contrib:0.116.1
+        args: ["--config=/etc/otel/config.yaml"]
+        ports:
+        - {containerPort: 13133, name: health}
+        - {containerPort: 8888, name: self-metrics}
+        resources:
+          requests: {cpu: 20m, memory: 32Mi}
+          limits: {memory: 128Mi}
+        readinessProbe: {httpGet: {path: /, port: 13133}, periodSeconds: 10}
+        livenessProbe: {httpGet: {path: /, port: 13133}, initialDelaySeconds: 15, periodSeconds: 20}
+        volumeMounts: [{name: cfg, mountPath: /etc/otel}]
+      volumes: [{name: cfg, configMap: {name: otel-k8s-events-config}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: otel-k8s-events, namespace: observability, labels: {app.kubernetes.io/part-of: trace-observability}}
+spec:
+  selector: {app: otel-k8s-events}
+  ports:
+  - {name: health, port: 13133}
+  - {name: self-metrics, port: 8888}

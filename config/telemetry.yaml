@@ -1,0 +1,70 @@
+# Telemetry expectations (Member 2 — Observability & Telemetry).
+#
+# What TRACE expects each telemetry source to deliver for Online Boutique v0.10.7. The health checks in
+# backend/app/telemetry/health.py compare what actually arrives against this file. A service listed under
+# `untraced_services` is reported as "expected_missing" for spans/traces instead of "missing", so a known
+# instrumentation gap is never confused with a broken pipeline (and never hidden either).
+#
+# Override the path with TRACE_TELEMETRY_FILE.
+
+# Prometheus scrape jobs defined in infra/observability/20-prometheus.yaml. Every one must be `up`.
+prometheus_jobs: [prometheus, cadvisor, kube-state-metrics, otel-collector-spanmetrics, otel-collector-self]
+
+# Services patched by infra/observability/90-enable-tracing.sh (they ship OpenTelemetry code).
+traced_services:
+  - frontend
+  - checkoutservice
+  - productcatalogservice
+  - currencyservice
+  - paymentservice
+  - emailservice
+  - recommendationservice
+
+# Services that cannot emit spans, with the reason shown in the health report.
+untraced_services:
+  cartservice: no OpenTelemetry code in Online Boutique v0.10.7
+  shippingservice: no OpenTelemetry code in Online Boutique v0.10.7
+  adservice: no OpenTelemetry code in Online Boutique v0.10.7
+  redis-cart: datastore (Redis), not instrumented
+  loadgenerator: Locust client, not instrumented
+
+# Services that legitimately write no log lines for long periods. Shown as "expected_missing" for logs when silent.
+# A quiet service counts as fine only if it logged within `quiet_logs_window` (Loki's retention). If its pod started inside
+# that window and still nothing arrived, it is reported as missing: every start-up writes log lines.
+quiet_log_services:
+  redis-cart: Redis logs only at start-up and on snapshots
+  productcatalogservice: logs only at start-up and on errors (no log call in its request handlers, v0.10.7)
+
+# How recent data must be to count as "arriving".
+freshness:
+  span_metrics_window: 2m      # PromQL range for rate(traces_span_metrics_calls_total[...])
+  collector_window: 5m         # PromQL range for the collector's own counters
+  logs_window: 5m              # LogQL range for count_over_time per service
+  traces_window_minutes: 5     # Jaeger search window per service
+  events_window_minutes: 60    # Kubernetes events stored in Loki (events are sporadic)
+  redaction_window: 15m        # window scanned for un-redacted card numbers in Loki
+  quiet_logs_window: 6h        # = Loki retention (40-loki.yaml); how far back a quiet service's lines are looked for
+
+# Kubernetes events collector (infra/observability/70-otel-k8s-events.yaml).
+k8s_events:
+  loki_service_name: k8s-events   # Loki `service_name` label of the event stream
+  # Health endpoint of the events collector, reached through the read-only kubectl proxy (TRACE_KUBERNETES_URL).
+  collector_health_path: /api/v1/namespaces/observability/services/otel-k8s-events:13133/proxy/
+  # The collector's own counters (events received from the API / sent to Loki / failed), same proxy.
+  collector_metrics_path: /api/v1/namespaces/observability/services/otel-k8s-events:8888/proxy/metrics
+
+# Namespace of the telemetry pipeline itself. Its pods are checked for restarts, OOM kills and readiness,
+# because a restarting Jaeger (in-memory store) silently loses every trace it held.
+pipeline:
+  namespace: observability
+  restart_window_minutes: 60
+  # What a container restart costs, per component (shown in the report).
+  data_loss_on_restart:
+    jaeger: all stored traces (in-memory store)
+    "jaeger:badger": nothing (Badger on emptyDir survives container restarts; lost only if the pod is deleted)
+    prometheus: nothing (emptyDir survives container restarts; lost only if the pod is deleted)
+    loki: nothing (emptyDir survives container restarts; lost only if the pod is deleted)
+    otel-collector: spans in flight (batch buffer); span metrics counters reset
+    otel-logs: log lines in flight
+    otel-k8s-events: events that happen while it is down (watch restarts from "now")
+    kube-state-metrics: nothing (stateless)

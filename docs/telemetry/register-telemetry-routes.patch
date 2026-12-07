@@ -1,0 +1,15 @@
+--- a/backend/app/main.py	2026-12-07 01:28:38.777289180 +0530
++++ b/backend/app/main.py	2026-12-07 01:28:38.809499440 +0530
+@@ -6,6 +6,7 @@
+ from app.api.v1.routes import router
+ from app.api.v1.routes_admin import router as router_admin
+ from app.api.v1.routes_phase2 import router as router_phase2
++from app.api.v1.routes_telemetry import router as router_telemetry
+ from app.core.config import get_settings
+ from app.core.logging import configure_logging
+ from app.db.session import init_db
+@@ -26,3 +27,4 @@
+ app.include_router(router)
+ app.include_router(router_phase2)
+ app.include_router(router_admin)
++app.include_router(router_telemetry)
