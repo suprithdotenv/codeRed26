@@ -9,7 +9,7 @@ from typing import Literal
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
@@ -161,7 +161,7 @@ def _run_investigation(incident_id: str):
 @router.post("/incidents/{incident_id}/investigate", status_code=202)
 def start_investigation(incident_id: str, bg: BackgroundTasks, db: Session = Depends(get_db)):
     inc = _inc(db, incident_id)
-    if db.scalar(select(InvestigationRound.id).where(InvestigationRound.incident_id == incident_id).limit(1)):
+    if inv_svc.has_blocking_round(db, incident_id):
         raise HTTPException(409, "an investigation already exists for this incident")
     if inc.status == "investigating":
         raise HTTPException(409, "investigation already running")
@@ -173,12 +173,16 @@ def start_investigation(incident_id: str, bg: BackgroundTasks, db: Session = Dep
 
 @router.post("/incidents/{incident_id}/evidence/refresh", status_code=200)
 def collect_evidence_only(incident_id: str, db: Session = Depends(get_db), s: Settings = Depends(get_settings), topo: Topology = Depends(get_topology)):
-    """Retrieve initial evidence without calling Gemini (read-only queries). Safe to call once per incident."""
+    """Gather evidence for the incident as it is now, without calling Gemini (read-only queries). Incremental: records that are
+    already stored are skipped, existing evidence IDs never change, and new records receive the next IDs. Safe to repeat."""
     inc = _inc(db, incident_id)
-    if db.scalar(select(EvidenceRecord.pk).where(EvidenceRecord.incident_id == incident_id).limit(1)):
-        raise HTTPException(409, "evidence already collected")
-    ctx, rows = E.collect_initial(db, s, inc, topo)
-    return {"incident_id": incident_id, "records": len(rows), "quality": E.quality(db, incident_id), "window": [ctx.start, ctx.end]}
+    before = int(db.scalar(select(func.count()).select_from(EvidenceRecord).where(EvidenceRecord.incident_id == incident_id)) or 0)
+    try:
+        ctx, rows = E.collect_initial(db, s, inc, topo, force=True, wait=False)
+    except E.CollectionBusy as e:
+        raise HTTPException(409, "evidence is already being collected for this incident; try again in a moment") from e
+    return {"incident_id": incident_id, "added": len(rows), "records": len(rows), "total": before + len(rows),
+            "new_ids": [r.evidence_id for r in rows], "quality": E.quality(db, incident_id), "window": [ctx.start, ctx.end]}
 
 
 def _ev_out(r: EvidenceRecord) -> dict:
@@ -193,7 +197,9 @@ def incident_evidence(incident_id: str, db: Session = Depends(get_db)):
     rows = list(db.scalars(select(EvidenceRecord).where(EvidenceRecord.incident_id == incident_id).order_by(EvidenceRecord.evidence_id)))
     from app.db.models import SourceResultRow
     srcs = list(db.scalars(select(SourceResultRow).where(SourceResultRow.incident_id == incident_id).order_by(SourceResultRow.id)))
+    fresh = E.freshness(db, _inc(db, incident_id))
     return {"incident_id": incident_id, "evidence": [_ev_out(r) for r in rows], "quality": E.quality(db, incident_id), "gaps": E.gaps(db, incident_id),
+            "collected_at": fresh["collected_at"], "latest_alert_at": fresh["latest_alert_at"], "stale": fresh["stale"],
             "retrievals": [{"round": x.round, "source": x.source, "label": x.label, "state": x.state, "detail": x.detail, "records": x.record_count,
                             "window_start": x.window_start, "window_end": x.window_end, "query": x.query} for x in srcs]}
 
@@ -335,12 +341,28 @@ def remediation_decision(incident_id: str, rid: int, body: RemediationDecision, 
 
 # ------------------------------------------------------------------ recovery
 @router.get("/incidents/{incident_id}/recovery")
-def recovery_view(incident_id: str, db: Session = Depends(get_db)):
+def recovery_view(incident_id: str, db: Session = Depends(get_db), s: Settings = Depends(get_settings)):
     inc = _inc(db, incident_id)
-    checks = list(db.scalars(select(RecoveryCheck).where(RecoveryCheck.incident_id == incident_id).order_by(RecoveryCheck.id)))
-    return {"incident_id": incident_id, "recovery_status": inc.recovery_status, "required": rec.REQUIRED_HEALTHY_CHECKS,
+    checks, marks = rec.history(db, incident_id)
+    auto = rec.started_automatically(db, incident_id)
+    return {"incident_id": incident_id, "recovery_status": inc.recovery_status,
+            "required": s.recovery_required_checks if auto else rec.REQUIRED_HEALTHY_CHECKS, "started_automatically": auto,
+            "events": [{"at": m.checked_at, "event": m.signals[0]["event"], "reason": m.signals[0].get("reason")} for m in marks],
             "history": [{"checked_at": c.checked_at, "healthy": bool(c.healthy), "consecutive_healthy": c.consecutive_healthy, "signals": c.signals} for c in checks],
             "latest": checks[-1].signals if checks else []}
+
+
+@router.get("/incidents/lifecycle/preview")
+def lifecycle_preview(db: Session = Depends(get_db), s: Settings = Depends(get_settings)):
+    """READ-ONLY dry run: what the automatic lifecycle would do with each unresolved incident right now. Changes nothing."""
+    return {"settings": {"enabled": s.auto_recovery_enabled, "quiet_s": s.auto_recovery_quiet_s, "required_checks": s.recovery_required_checks},
+            "incidents": rec.lifecycle_preview(db, s)}
+
+
+@router.post("/incidents/lifecycle/sweep")
+def lifecycle_sweep(db: Session = Depends(get_db), s: Settings = Depends(get_settings)):
+    """Called by the monitoring worker each poll: starts verification for quiet incidents and checks the ones being verified."""
+    return rec.auto_sweep(db, s)
 
 
 @router.post("/incidents/{incident_id}/recovery/start")

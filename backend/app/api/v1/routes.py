@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -12,6 +12,7 @@ from app.schemas.incidents import (AlertOut, AnomalyEvent, EventResult, Incident
                                    IncidentList, IncidentSummary)
 from app.schemas.overview import IncidentCounts, OverviewResponse, ServiceCounts, TimeSeries
 from app.schemas.topology import ServiceDetail, ServiceMetric, TopologyResponse
+from app.services import evidence as ev_svc
 from app.services import incident_manager as im
 from app.services import overview as ov
 from app.services.sources import probe_sources, prometheus_range
@@ -100,11 +101,15 @@ def _summary(i: Incident) -> IncidentSummary:
 
 
 @router.post("/incidents/events", response_model=EventResult, status_code=201)
-def post_event(ev: AnomalyEvent, db: Session = Depends(get_db), topo: Topology = Depends(get_topology)):
+def post_event(ev: AnomalyEvent, bg: BackgroundTasks, db: Session = Depends(get_db), topo: Topology = Depends(get_topology)):
     try:
-        return im.ingest_event(db, topo, ev)
+        res = im.ingest_event(db, topo, ev)
     except im.UnknownServiceError as e:
         raise HTTPException(422, str(e)) from e
+    # Read-only evidence collection runs after the response, so detection is never slowed down by it. It is skipped when the
+    # incident's evidence is already current, was gathered moments ago, or is being gathered right now.
+    bg.add_task(ev_svc.auto_collect, res.incident_id)
+    return res
 
 
 @router.get("/incidents", response_model=IncidentList)
