@@ -10,6 +10,7 @@
 # Separate from the trace gateway (50-otel-gateway.yaml) so it can be added or removed without touching it.
 # Apply:    kubectl apply -f infra/observability/70-otel-k8s-events.yaml
 # Remove:   kubectl delete -f infra/observability/70-otel-k8s-events.yaml
+# RBAC:    a namespaced Role (not a ClusterRole): get/list/watch on events in `default` only, matching the receiver.
 # Budget:   32Mi request / 128Mi limit. Exactly one replica (more would store every event twice).
 # NOTE: "$${1}" is the collector's escape for a literal "${1}" regex back-reference.
 apiVersion: v1
@@ -17,17 +18,17 @@ kind: ServiceAccount
 metadata: {name: otel-k8s-events, namespace: observability, labels: {app.kubernetes.io/part-of: trace-observability}}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata: {name: trace-otel-k8s-events, labels: {app.kubernetes.io/part-of: trace-observability}}
+kind: Role
+metadata: {name: trace-otel-k8s-events, namespace: default, labels: {app.kubernetes.io/part-of: trace-observability}}
 rules:
 - apiGroups: [""]
   resources: [events]
   verbs: [get, list, watch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata: {name: trace-otel-k8s-events, labels: {app.kubernetes.io/part-of: trace-observability}}
-roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: trace-otel-k8s-events}
+kind: RoleBinding
+metadata: {name: trace-otel-k8s-events, namespace: default, labels: {app.kubernetes.io/part-of: trace-observability}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: trace-otel-k8s-events}
 subjects: [{kind: ServiceAccount, name: otel-k8s-events, namespace: observability}]
 ---
 apiVersion: v1
