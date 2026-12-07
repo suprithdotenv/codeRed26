@@ -4,36 +4,39 @@
    Paper and ink, with one accent. Indigo is the only colour that means "act here"; violet is reserved for model
    reasoning; green, amber and red mean state and nothing else. Structure comes from whitespace before it comes from lines. */
 @theme {
-  --color-bg: #f5f4f0;          /* paper */
-  --color-surface: #ffffff;     /* sheet: used where content must lift off the paper */
-  --color-tint: #eeede7;        /* quiet fill */
-  --color-hover: #e8e7e0;
-  --color-line: #e3e1d9;
-  --color-line-strong: #cdcabd;
+  --color-bg: #f8f7fd;          /* lavender white */
+  --color-surface: #ffffff;
+  --color-tint: #f2f0fc;
+  --color-hover: #eae7fa;
+  --color-line: #e8e5f5;
+  --color-line-strong: #d5d1eb;
 
-  --color-fg: #1b1a21;          /* ink */
-  --color-muted: #55545f;
-  --color-dim: #656471;
+  --color-fg: #1a1840;          /* navy ink */
+  --color-muted: #55537a;
+  --color-dim: #6c6a8f;
 
-  --color-accent: #4a3fd1;
-  --color-accent-strong: #3a30b4;
-  --color-accent-soft: #eceafb;
-  --color-ai: #7b4fd8;
-  --color-ai-soft: #f1ebfc;
+  --color-accent: #6d5ff0;
+  --color-accent-strong: #5a4be0;
+  --color-accent-soft: #ece9fe;
+  --color-ai: #8250e6;
+  --color-ai-soft: #f3eefe;
+  --color-evid: #0f7f8a;        /* retrieved evidence: logs, metrics, traces, cluster events */
+  --color-evid-soft: #dcf0f0;
 
-  --color-ok: #2a7655;
-  --color-ok-soft: #e4f1ea;
-  --color-warn: #9a5b00;
-  --color-warn-soft: #faefd9;
-  --color-crit: #b8372a;
-  --color-crit-soft: #fae7e3;
+  --color-ok: #17803f;
+  --color-ok-soft: #e1f6ea;
+  --color-warn: #a35a05;
+  --color-warn-soft: #fdf0d9;
+  --color-crit: #d12b2b;
+  --color-crit-soft: #fee8e8;
 
-  --font-display: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
-  --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jbmono), ui-monospace, SFMono-Regular, monospace;
 
-  --radius-card: 10px;
-  --shadow-lift: 0 1px 0 rgba(27, 26, 33, 0.04), 0 8px 30px -12px rgba(27, 26, 33, 0.18);
+  --radius-card: 14px;
+  --shadow-lift: 0 1px 2px rgba(58, 46, 140, 0.05), 0 10px 28px -12px rgba(58, 46, 140, 0.22);
+  --shadow-card: 0 1px 2px rgba(58, 46, 140, 0.04), 0 4px 14px -8px rgba(58, 46, 140, 0.14);
 }
 
 html { color-scheme: light; }
@@ -50,15 +53,15 @@ body {
 @layer components {
 /* Type scale: display for the page's one statement and its section heads, sans for everything else.
    Numbers are tabular; monospace is only for identifiers and commands. */
-.t-title { font-family: var(--font-display); font-weight: 600; font-size: clamp(24px, 3.2vw, 31px); line-height: 1.12; letter-spacing: -0.022em; font-variation-settings: "wdth" 96; }
+.t-title { font-family: var(--font-display); font-weight: 700; font-size: clamp(24px, 3.2vw, 30px); line-height: 1.15; letter-spacing: -0.025em; }
 .t-lede { font-size: 15px; line-height: 1.55; color: var(--color-muted); max-width: 62ch; }
-.t-h2 { font-family: var(--font-display); font-weight: 600; font-size: 16px; letter-spacing: -0.012em; line-height: 1.25; }
+.t-h2 { font-family: var(--font-display); font-weight: 650; font-size: 16px; letter-spacing: -0.012em; line-height: 1.25; }
 .t-meta { font-size: 12.5px; color: var(--color-dim); }
 .num { font-variant-numeric: tabular-nums; }
 .id { font-family: var(--font-mono); font-size: 12px; letter-spacing: -0.01em; }
 
 /* Controls */
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 8px; font-size: 13.5px; font-weight: 500;
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 10px; font-size: 13.5px; font-weight: 500;
   border: 1px solid transparent; cursor: pointer; white-space: nowrap; transition: background-color 0.12s, border-color 0.12s, color 0.12s; }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .btn-primary { background: var(--color-accent); color: #fff; }
@@ -75,7 +78,7 @@ body {
 
 .input { height: 34px; width: 100%; border-radius: 8px; border: 1px solid var(--color-line-strong); background: var(--color-surface); padding: 0 10px; font-size: 13.5px; color: var(--color-fg); }
 .input::placeholder { color: var(--color-dim); }
-.input:hover { border-color: #b9b5a5; }
+.input:hover { border-color: #b7b1de; }
 textarea.input { height: auto; padding-top: 8px; padding-bottom: 8px; resize: vertical; }
 select.input { padding-right: 6px; }
 .field-label { display: block; font-size: 12.5px; font-weight: 500; color: var(--color-muted); margin-bottom: 4px; }
@@ -96,10 +99,14 @@ select.input { padding-right: 6px; }
 }
 
 /* React Flow, light */
-.react-flow { --xy-background-color: transparent; --xy-edge-stroke: #b9b5a5; --xy-controls-button-background-color: var(--color-surface);
+.react-flow { --xy-background-color: transparent; --xy-edge-stroke: #b6b1dc; --xy-controls-button-background-color: var(--color-surface);
   --xy-controls-button-color: var(--color-muted); --xy-controls-button-border-color: var(--color-line); }
 .react-flow__attribution { display: none; }
-.react-flow__controls { box-shadow: none; border: 1px solid var(--color-line); border-radius: 8px; overflow: hidden; }
+.react-flow__node { cursor: default; }
+.react-flow__edge.animated path { stroke-dasharray: 7 6; animation-duration: 0.8s; }
+.plate { background-color: #fbfaff; background-image: radial-gradient(#dcd8f2 1.1px, transparent 1.3px); background-size: 22px 22px; }
+.card { background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
+.react-flow__minimap { border-radius: 12px; border: 1px solid var(--color-line); box-shadow: var(--shadow-card); overflow: hidden; }
 
 /* The one repeating motif: a thread with nodes. */
 .thread-line { position: absolute; background: var(--color-line-strong); }

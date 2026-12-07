@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import { CommandCenter } from "@/components/command/CommandCenter";
 
 export default function Home() {
-  redirect("/overview");
+  return <CommandCenter />;
 }

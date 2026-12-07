@@ -54,7 +54,7 @@ export const api = {
   timeline: (id: string) => req<{ items: TimelineItem[] }>(`/incidents/${id}/timeline`),
   investigation: (id: string) => req<InvestigationView>(`/incidents/${id}/investigation`),
   startInvestigation: (id: string) => req<{ status: string }>(`/incidents/${id}/investigate`, { method: "POST" }),
-  collectEvidence: (id: string) => req<{ records: number }>(`/incidents/${id}/evidence/refresh`, { method: "POST" }),
+  collectEvidence: (id: string) => req<{ added: number; total: number; new_ids: string[] }>(`/incidents/${id}/evidence/refresh`, { method: "POST" }),
   decide: (id: string, body: { decision: string; note?: string; corrected_cause?: string }) =>
     req<{ engineer_decision: string }>(`/incidents/${id}/decision`, { method: "POST", body: JSON.stringify(body) }),
   decisions: (id: string) => req<Decision[]>(`/incidents/${id}/decisions`),

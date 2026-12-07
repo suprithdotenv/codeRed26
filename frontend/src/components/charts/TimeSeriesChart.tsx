@@ -3,7 +3,7 @@ import { Area, AreaChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YA
 import type { TimeSeries } from "@/lib/types";
 import { fmtNum } from "@/lib/utils";
 
-const INK = "#1b1a21", AXIS = "#656471", ACCENT = "#4a3fd1", CRIT = "#b8372a";
+const INK = "#1a1840", AXIS = "#656471", ACCENT = "#6d5ff0", CRIT = "#d12b2b";
 
 /** Renders ONLY what the backend returned. A source that returned nothing is explained, never drawn as a flat line. */
 export function TimeSeriesChart({ series, height = 120, tone = "accent", axes = false }: { series?: TimeSeries; height?: number; tone?: "accent" | "crit"; axes?: boolean }) {

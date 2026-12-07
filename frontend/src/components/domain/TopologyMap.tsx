@@ -58,7 +58,7 @@ export function TopologyMap({ topology, selected, onSelect, observed, controls, 
       const hot = e.on_failure_path;
       const touches = !!focus && (e.source === focus || e.target === focus);
       const seen = observed?.[`${e.source}->${e.target}`];
-      const color = hot ? "#b8372a" : touches ? "#4a3fd1" : "#b9b5a5";
+      const color = hot ? "#d12b2b" : touches ? "#6d5ff0" : "#b6b1dc";
       return {
         id: `${e.source}->${e.target}`, source: e.source, target: e.target, animated: hot || touches,
         markerEnd: { type: MarkerType.ArrowClosed, color, width: 12, height: 12 },
@@ -70,7 +70,7 @@ export function TopologyMap({ topology, selected, onSelect, observed, controls, 
 
   return (
     <div style={{ height }} className="w-full">
-      <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: 0.07 }} minZoom={0.3} maxZoom={1.6}
+      <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: "7%" }} minZoom={0.3} maxZoom={1.6}
         nodesDraggable={false} nodesConnectable={false} zoomOnScroll={false} preventScrolling={false} panOnScroll={false}
         onNodeClick={(_, n) => onSelect?.(n.id)} onNodeMouseEnter={(_, n) => setHover(n.id)} onNodeMouseLeave={() => setHover(null)} proOptions={{ hideAttribution: true }}>
         <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="#d9d6ca" />

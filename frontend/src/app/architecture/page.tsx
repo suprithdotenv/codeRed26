@@ -68,8 +68,8 @@ export default function ArchitecturePage() {
     nodes: C.map<Node>((c) => ({ id: c.id, type: "comp", position: { x: c.x, y: c.y }, data: { c, sel: c.id === sel } })),
     edges: E.map<Edge>(([s, t, sh, th, label], i) => ({
       id: `e${i}`, source: s, target: t, sourceHandle: sh, targetHandle: th, label, type: "smoothstep",
-      markerEnd: { type: MarkerType.ArrowClosed, color: "#b9b5a5", width: 14, height: 14 },
-      style: { stroke: s === sel || t === sel ? "#4a3fd1" : "#b9b5a5", strokeWidth: s === sel || t === sel ? 2 : 1.2, strokeDasharray: t === "sqlite" ? "4 4" : undefined },
+      markerEnd: { type: MarkerType.ArrowClosed, color: "#b6b1dc", width: 14, height: 14 },
+      style: { stroke: s === sel || t === sel ? "#6d5ff0" : "#b6b1dc", strokeWidth: s === sel || t === sel ? 2 : 1.2, strokeDasharray: t === "sqlite" ? "4 4" : undefined },
       labelStyle: { fill: "#6c6b78", fontSize: 11 }, labelBgStyle: { fill: "#f5f4f0" },
     })),
   }), [sel]);
@@ -84,7 +84,7 @@ export default function ArchitecturePage() {
         <div>
           <div className="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-[13px]">{(["app", "store", "engine", "ai", "human"] as Layer[]).map((l) => <Status key={l} tone={LAYER[l].tone}>{LAYER[l].label}</Status>)}</div>
           <div className="h-[760px] overflow-hidden rounded-card border border-line bg-surface">
-            <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: 0.08 }} nodesDraggable={false} nodesConnectable={false} zoomOnScroll={false} preventScrolling={false}
+            <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: "7%" }} nodesDraggable={false} nodesConnectable={false} zoomOnScroll={false} preventScrolling={false}
               onNodeClick={(_, n) => setSel(n.id)} proOptions={{ hideAttribution: true }}>
               <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="#d9d6ca" /><Controls showInteractive={false} position="top-right" />
             </ReactFlow>

@@ -177,6 +177,7 @@ export interface Retrieval { round: number; source: SourceName; label: string; s
 export interface EvidenceBundle {
   incident_id: string; evidence: EvidenceItem[]; quality: Partial<Record<SourceName, SourceState>>; retrievals: Retrieval[];
   gaps: { source: SourceName; label: string; state: SourceState; detail: string; round: number }[];
+  collected_at?: string | null; latest_alert_at?: string | null; stale?: boolean;
 }
 export interface TimelineItem { at: string; kind: string; source: string; service: string | null; title: string; content: string; relevance: number; evidence_id: string | null; source_ref: string | null }
 export type ClaimOutcome = "VERIFIED" | "CONTRADICTED" | "NEEDS_MORE_EVIDENCE" | "UNVERIFIABLE";

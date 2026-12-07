@@ -20,9 +20,9 @@ export function SeriesChart({ series, height = 260 }: { series?: SeriesView; hei
           {series.band && <ReferenceArea y1={Math.max(0, series.band.low)} y2={series.band.high} fill="#2a7655" fillOpacity={0.09} stroke="none" />}
           <Tooltip cursor={{ stroke: "#cdcabd" }} contentStyle={{ background: "#fff", border: "1px solid #e3e1d9", borderRadius: 8, fontSize: 12.5, boxShadow: "none" }}
             labelFormatter={(t) => new Date(t as number).toISOString().slice(11, 19) + " UTC"} formatter={(v, n) => [`${fmtNum(v as number, 3)} ${series.unit}`, n === "e" ? "Smoothed" : "Measured"]} />
-          <Area type="monotone" dataKey="v" stroke="none" fill="#4a3fd1" fillOpacity={0.05} isAnimationActive={false} />
-          <Line type="monotone" dataKey="v" stroke="#4a3fd1" strokeWidth={1.8} dot={false} isAnimationActive={false} />
-          <Line type="monotone" dataKey="e" stroke="#7b4fd8" strokeWidth={1.4} strokeDasharray="4 3" dot={false} isAnimationActive={false} connectNulls />
+          <Area type="monotone" dataKey="v" stroke="none" fill="#6d5ff0" fillOpacity={0.05} isAnimationActive={false} />
+          <Line type="monotone" dataKey="v" stroke="#6d5ff0" strokeWidth={1.8} dot={false} isAnimationActive={false} />
+          <Line type="monotone" dataKey="e" stroke="#8250e6" strokeWidth={1.4} strokeDasharray="4 3" dot={false} isAnimationActive={false} connectNulls />
         </ComposedChart>
       </ResponsiveContainer>
     </div>
