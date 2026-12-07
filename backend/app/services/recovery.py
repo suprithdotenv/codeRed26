@@ -14,8 +14,10 @@ from app.schemas.common import IncidentStatus, SourceState
 from app.services import detection as det
 from app.services.prom import CATALOG, service_series
 
-REQUIRED_HEALTHY_CHECKS = 3
+REQUIRED_HEALTHY_CHECKS = 3     # engineer-started verification
 MIN_SPACING_S = 25
+UNHEALTHY_SPACING_S = 120       # automatic checks back off while an incident is not (yet) healthy or cannot be verified
+AUTO_STARTED, AUTO_REOPENED = "auto_started", "auto_reopened"   # marker rows in the check history (no schema change)
 
 
 def _signals(s: Settings, inc: Incident) -> list[dict]:
@@ -49,7 +51,7 @@ def _signals(s: Settings, inc: Incident) -> list[dict]:
         ok_hi = all(v <= hi for v in latest) if m.direction in ("up", "both") else True
         ok_lo = all(v >= lo for v in latest) if m.direction in ("down", "both") else True
         rules = det.evaluate_rules(svc, {metric: cur, "throughput": cur if metric == "throughput" else 1.0}, base.median) \
-            if metric in ("error_rate", "memory_pct", "restarts_5m", "replicas_available") else []
+            if metric in ("error_rate", "memory_pct", "restarts_5m", "replicas_available", "pods_unready") else []
         healthy = ok_hi and ok_lo and not rules
         out.append({"service": svc, "metric": metric, "label": m.label, "unit": m.unit, "current": cur, "normal_low": lo, "normal_high": hi,
                     "baseline_median": base.median, "state": "healthy" if healthy else "unhealthy",
@@ -58,24 +60,138 @@ def _signals(s: Settings, inc: Incident) -> list[dict]:
     return out
 
 
-def check_recovery(db: Session, s: Settings, inc: Incident) -> dict:
+def check_recovery(db: Session, s: Settings, inc: Incident, *, required: int | None = None, may_resolve: bool = True) -> dict:
+    required = required or REQUIRED_HEALTHY_CHECKS
     prev = db.scalar(select(RecoveryCheck).where(RecoveryCheck.incident_id == inc.id).order_by(RecoveryCheck.id.desc()).limit(1))
     now = utcnow()
     if prev is not None and (now - prev.checked_at).total_seconds() < MIN_SPACING_S:
-        return _view(inc, prev, throttled=True)
+        return _view(inc, prev, throttled=True, required=required)
     sigs = _signals(s, inc)
     healthy = bool(sigs) and all(x["state"] == "healthy" for x in sigs)
     consecutive = (prev.consecutive_healthy if prev else 0) + 1 if healthy else 0
     row = RecoveryCheck(incident_id=inc.id, checked_at=now, healthy=int(healthy), signals=sigs, consecutive_healthy=consecutive)
     db.add(row)
-    if inc.recovery_status == "monitoring" and consecutive >= REQUIRED_HEALTHY_CHECKS:
+    if inc.recovery_status == "monitoring" and consecutive >= required and may_resolve:
         inc.recovery_status, inc.status = "recovered", IncidentStatus.RESOLVED.value
         inc.last_updated_at = now
     db.commit()
-    return _view(inc, row)
+    return _view(inc, row, required=required)
 
 
-def _view(inc: Incident, row: RecoveryCheck, throttled: bool = False) -> dict:
+def _view(inc: Incident, row: RecoveryCheck, throttled: bool = False, required: int | None = None) -> dict:
     return {"incident_id": inc.id, "recovery_status": inc.recovery_status, "checked_at": row.checked_at, "healthy": bool(row.healthy),
-            "consecutive_healthy": row.consecutive_healthy, "required": REQUIRED_HEALTHY_CHECKS, "signals": row.signals,
+            "consecutive_healthy": row.consecutive_healthy, "required": required or REQUIRED_HEALTHY_CHECKS, "signals": row.signals,
             "throttled": throttled}
+
+
+
+# ----------------------------------------------------------------------------- automatic lifecycle (R10)
+def _marker(row: RecoveryCheck) -> str | None:
+    sig = row.signals[0] if row.signals else None
+    return sig.get("event") if isinstance(sig, dict) else None
+
+
+def history(db: Session, incident_id: str) -> tuple[list[RecoveryCheck], list[RecoveryCheck]]:
+    """(real checks, marker rows) in order. Marker rows only record that monitoring was started or cancelled automatically."""
+    rows = list(db.scalars(select(RecoveryCheck).where(RecoveryCheck.incident_id == incident_id).order_by(RecoveryCheck.id)))
+    return [r for r in rows if _marker(r) is None], [r for r in rows if _marker(r) is not None]
+
+
+def started_automatically(db: Session, incident_id: str) -> bool:
+    _, marks = history(db, incident_id)
+    return bool(marks) and _marker(marks[-1]) == AUTO_STARTED
+
+
+def _mark(db: Session, inc: Incident, event: str, reason: str) -> None:
+    db.add(RecoveryCheck(incident_id=inc.id, checked_at=utcnow(), healthy=0, consecutive_healthy=0, signals=[{"event": event, "reason": reason}]))
+
+
+def reopen_if_monitored_automatically(db: Session, inc: Incident) -> bool:
+    """An alert fired again while TRACE was verifying recovery by itself: the incident is not recovered. Verification stops, the
+    healthy streak is discarded (a later start writes a new marker) and the incident goes back to plain `open`."""
+    if inc.recovery_status == "monitoring" and started_automatically(db, inc.id):
+        inc.recovery_status = "not_started"
+        _mark(db, inc, AUTO_REOPENED, "an alert fired again during verification")
+        return True
+    return False
+
+
+def _quiet_s(inc: Incident, now: datetime) -> float:
+    return (now - inc.last_updated_at).total_seconds()
+
+
+def _summary(sigs: list[dict]) -> dict:
+    out = {"healthy": 0, "unhealthy": 0, "unverifiable": 0}
+    for x in sigs:
+        out[x["state"]] += 1
+    return out
+
+
+def lifecycle_preview(db: Session, s: Settings, now: datetime | None = None) -> list[dict]:
+    """READ-ONLY dry run: what the automatic lifecycle would do with every unresolved incident right now. Writes nothing."""
+    now = now or utcnow()
+    out = []
+    for inc in db.scalars(select(Incident).where(Incident.status.in_([IncidentStatus.OPEN.value, IncidentStatus.INVESTIGATING.value,
+                                                                   IncidentStatus.AWAITING_REVIEW.value])).order_by(Incident.id)):
+        quiet = _quiet_s(inc, now)
+        row = {"incident_id": inc.id, "title": inc.title, "service": inc.service, "status": inc.status, "recovery_status": inc.recovery_status,
+               "quiet_for_s": int(quiet), "severity": inc.severity}
+        if inc.status != IncidentStatus.OPEN.value:
+            row.update(action="never_auto_resolved", reason=f"status is {inc.status}")
+        elif inc.recovery_status == "monitoring":
+            row.update(action="already_monitoring", reason="recovery verification is already running")
+        elif inc.recovery_status == "recovered":
+            row.update(action="none", reason="already recovered")
+        elif quiet < s.auto_recovery_quiet_s:
+            row.update(action="wait", reason=f"quiet for {int(quiet)} s of {s.auto_recovery_quiet_s} s required")
+        else:
+            sigs = _signals(s, inc)
+            sm = _summary(sigs)
+            if sigs and sm["healthy"] == len(sigs):
+                row.update(action="would_start_and_could_resolve", reason=f"quiet {int(quiet)} s; every signal is healthy now; "
+                           f"resolves after {s.recovery_required_checks} consecutive healthy checks")
+            else:
+                row.update(action="would_start_but_stay_open", reason="quiet long enough, but "
+                           + ", ".join(f"{n} {k}" for k, n in sm.items() if n) + " signal(s); it cannot resolve until all are healthy")
+            row["signals"] = sm
+        out.append(row)
+    return out
+
+
+def auto_sweep(db: Session, s: Settings, max_checks: int = 4) -> dict:
+    """Called by the worker every poll. (1) quiet `open` incidents start recovery verification by themselves; (2) incidents being
+    verified are checked, a few per sweep; (3) resolution needs recovery_required_checks consecutive healthy checks, and incidents
+    that are investigating or awaiting review are NEVER resolved automatically. Engineer-started verification is checked as before."""
+    now = utcnow()
+    res: dict[str, list] = {"started": [], "checked": [], "resolved": [], "paused": []}
+    watched = list(db.scalars(select(Incident).where(Incident.status.in_([IncidentStatus.OPEN.value, IncidentStatus.INVESTIGATING.value,
+                                                                       IncidentStatus.AWAITING_REVIEW.value]))))
+    if s.auto_recovery_enabled:
+        for inc in watched:
+            if inc.status == IncidentStatus.OPEN.value and inc.recovery_status == "not_started" and inc.alerts \
+                    and _quiet_s(inc, now) >= s.auto_recovery_quiet_s:
+                inc.recovery_status = "monitoring"
+                _mark(db, inc, AUTO_STARTED, f"no alert for {int(_quiet_s(inc, now))} s")
+                res["started"].append(inc.id)
+        db.commit()
+    due = []
+    for inc in watched:
+        if inc.recovery_status != "monitoring":
+            continue
+        auto = started_automatically(db, inc.id)
+        if auto and inc.status != IncidentStatus.OPEN.value:
+            res["paused"].append(inc.id)        # investigating / awaiting review: verification waits, nothing is resolved
+            continue
+        checks, _ = history(db, inc.id)
+        last = checks[-1] if checks else None
+        gap = (now - last.checked_at).total_seconds() if last else 1e9
+        if auto and last is not None and not last.healthy and gap < UNHEALTHY_SPACING_S:
+            continue
+        due.append((gap, inc, auto))
+    for _, inc, auto in sorted(due, key=lambda x: -x[0])[:max_checks]:
+        before = inc.recovery_status
+        check_recovery(db, s, inc, required=s.recovery_required_checks if auto else None, may_resolve=True)
+        res["checked"].append(inc.id)
+        if before == "monitoring" and inc.recovery_status == "recovered":
+            res["resolved"].append(inc.id)
+    return res

@@ -12,3 +12,7 @@ os.environ["TRACE_GEMINI_API_KEY"] = ""
 os.environ["TRACE_GEMINI_MODEL"] = ""
 os.environ["TRACE_CHAOS_ENABLED"] = "true"
 os.environ["TRACE_CHAOS_RECOVERY_TIMEOUT_S"] = "3"
+# The background evidence collector and the automatic recovery sweep are switched off for the general suite (they would query
+# the unreachable sources on every event); the tests that cover them turn them on explicitly.
+os.environ["TRACE_AUTO_COLLECT_EVIDENCE"] = "false"
+os.environ["TRACE_AUTO_RECOVERY_ENABLED"] = "false"

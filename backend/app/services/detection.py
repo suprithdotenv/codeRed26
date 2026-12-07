@@ -26,6 +26,10 @@ NORMALLY_BUSY_RPS = 0.5
 RULE_ERROR_RATE_PCT = 20.0
 RULE_MEMORY_PCT = 95.0
 RULE_RESTARTS_5M = 3.0
+# A rate is meaningless on a handful of calls: 1 failure out of 3 is "33%". The error-rate rule therefore also needs this
+# many FAILED calls inside its 1-minute window (a fully failing service at 0.05 req/s has 3 failures a minute, so it still fires).
+RULE_MIN_FAILED_CALLS = 3.0
+RULE_UNREADY_PODS = 1.0         # pods that failed readiness in the last 2 minutes (rollout / configuration problem)
 # Database-connection rule (>= 90%) is NOT applicable here: Online Boutique has no database connection pool.
 
 
@@ -149,9 +153,10 @@ def evaluate_rules(service: str, latest: dict[str, float | None], baseline_rps: 
     out: list[Signal] = []
     err, mem, rst = latest.get("error_rate"), latest.get("memory_pct"), latest.get("restarts_5m")
     rps, avail = latest.get("throughput"), latest.get("replicas_available")
-    if err is not None and err >= RULE_ERROR_RATE_PCT and (rps or 0) >= 0.05:
+    failed = (err / 100.0) * (rps or 0.0) * 60.0 if err is not None else None  # failed calls inside the 1-minute rate window
+    if err is not None and err >= RULE_ERROR_RATE_PCT and (rps or 0) >= 0.05 and (failed or 0.0) >= RULE_MIN_FAILED_CALLS:
         out.append(Signal("error_rate", "rule", current=err, rule="error_rate>=20%",
-                          detail=f"error rate {err:.1f}% >= {RULE_ERROR_RATE_PCT:.0f}%"))
+                          detail=f"error rate {err:.1f}% >= {RULE_ERROR_RATE_PCT:.0f}% ({failed:.0f} failed calls in the last minute)"))
     if mem is not None and mem >= RULE_MEMORY_PCT:
         out.append(Signal("memory_pct", "rule", current=mem, rule="memory>=95%",
                           detail=f"memory {mem:.1f}% of limit >= {RULE_MEMORY_PCT:.0f}%"))
@@ -161,6 +166,12 @@ def evaluate_rules(service: str, latest: dict[str, float | None], baseline_rps: 
     if avail is not None and avail < 0.5:
         out.append(Signal("replicas_available", "rule", current=avail, rule="service_unavailable",
                           detail="no available replicas (deployment scaled to zero or all pods down)"))
+    unready = latest.get("pods_unready")
+    # Only when the service is still serving: if no replica is available the critical service_unavailable rule already says so.
+    if unready is not None and unready >= RULE_UNREADY_PODS and (avail is None or avail >= 0.5):
+        out.append(Signal("pods_unready", "rule", current=unready, rule="rollout_not_ready",
+                          detail=f"{unready:.0f} pod(s) failed readiness in the last 2 minutes (a rollout or configuration problem); "
+                                 "the service is still served by its other replicas"))
     if rps is not None and rps < NEAR_ZERO_RPS and baseline_rps is not None and baseline_rps >= NORMALLY_BUSY_RPS:
         out.append(Signal("throughput", "rule", current=rps, rule="traffic_near_zero",
                           baseline_median=baseline_rps,
@@ -170,7 +181,7 @@ def evaluate_rules(service: str, latest: dict[str, float | None], baseline_rps: 
 
 def severity_for(sig: Signal) -> str:
     if sig.status == "rule":
-        return "critical"
+        return "medium" if sig.rule == "rollout_not_ready" else "critical"
     if sig.metric in ("error_rate", "latency_p95"):
         return "high" if (sig.z or 0) > 10 else "medium"
     return "medium" if not math.isinf(sig.z or 0) else "high"

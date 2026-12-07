@@ -13,7 +13,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -170,10 +170,21 @@ def build_package(db: Session, s: Settings, inc: Incident, ctx: E.Context, rnd: 
 
 
 # ----------------------------------------------------------------------------- main loop
+# A round that only recorded "the AI was not reachable" produced no analysis, so it must not stop a later, real investigation.
+# It stays in the history; the retry is numbered after it.
+RETRYABLE_STATUSES = ("ai_unavailable",)
+
+
+def has_blocking_round(db: Session, incident_id: str) -> bool:
+    return db.scalar(select(InvestigationRound.id).where(InvestigationRound.incident_id == incident_id,
+                                                          InvestigationRound.status.notin_(RETRYABLE_STATUSES)).limit(1)) is not None
+
+
 def investigate(db: Session, s: Settings, inc: Incident, topo: Topology, *, transport=None, sleep=time.sleep) -> dict:
     """Run (or continue) the investigation. Returns a summary dict. Never raises for Gemini failures."""
-    if db.scalar(select(InvestigationRound).where(InvestigationRound.incident_id == inc.id).limit(1)) is not None:
+    if has_blocking_round(db, inc.id):
         raise ValueError("this incident already has an investigation; open it instead of starting another")
+    base = db.scalar(select(func.max(InvestigationRound.round)).where(InvestigationRound.incident_id == inc.id)) or 0  # history is kept
     t_start = time.perf_counter()
     inc.status = IncidentStatus.INVESTIGATING.value
     db.commit()
@@ -184,18 +195,19 @@ def investigate(db: Session, s: Settings, inc: Incident, topo: Topology, *, tran
     ended = "round_limit"
     ok, why = G.available(s)
     if not ok:
-        db.add(InvestigationRound(incident_id=inc.id, round=1, status="ai_unavailable", error=f"AI investigation unavailable: {why}",
+        db.add(InvestigationRound(incident_id=inc.id, round=base + 1, status="ai_unavailable", error=f"AI investigation unavailable: {why}",
                                   model=s.gemini_model))
         _finish(db, inc, awaiting=False)
         return {"status": "ai_unavailable", "reason": why, "rounds": 0}
 
-    for rnd in range(1, s.max_investigation_rounds + 1):
-        pkg = build_package(db, s, inc, ctx, rnd)
+    for i in range(1, s.max_investigation_rounds + 1):
+        rnd = base + i                                     # stored round number; `i` is this attempt's own count (1..max)
+        pkg = build_package(db, s, inc, ctx, i)
         row = InvestigationRound(incident_id=inc.id, round=rnd, status="completed", model=s.gemini_model,
                                  context_chars=len(json.dumps(pkg, default=str)))
         db.add(row)
         if tokens_total >= s.token_budget:
-            row.status, row.error, ended = "budget_exhausted", f"token budget {s.token_budget} exhausted before round {rnd}", "token_budget"
+            row.status, row.error, ended = "budget_exhausted", f"token budget {s.token_budget} exhausted before round {i}", "token_budget"
             break
         try:
             res = G.generate_json(s, SYSTEM_PROMPT, pkg, transport=transport, sleep=sleep)
@@ -225,14 +237,14 @@ def investigate(db: Session, s: Settings, inc: Incident, topo: Topology, *, tran
                 continue
             okr, reason, norm = validate_request(req, ctx, topo, done, now)
             decisions.append({"request": req, "accepted": okr, "reason": reason})
-            if okr and reply.status != "concluded" and rnd < s.max_investigation_rounds:
+            if okr and reply.status != "concluded" and i < s.max_investigation_rounds:
                 done.add(norm.pop("_key"))
                 outcomes.append(execute_request(s, norm, ctx))
         row.evidence_requests = decisions
         if reply.status == "concluded":
             ended = "concluded"
             break
-        if rnd >= s.max_investigation_rounds:
+        if i >= s.max_investigation_rounds:
             ended = "round_limit"  # the model still wanted more; the bound wins (PDF §11.4)
             break
         if not outcomes:

@@ -61,3 +61,69 @@ def test_traffic_near_zero_requires_normally_busy_service():
     assert any(s.rule == "traffic_near_zero" for s in evaluate_rules("x", {"throughput": 0.0}, baseline_rps=3.0))
     assert not evaluate_rules("x", {"throughput": 0.0}, baseline_rps=0.05)  # never had traffic: not an outage signal
     assert not evaluate_rules("x", {"error_rate": 50.0, "throughput": 0.0}, baseline_rps=None)
+
+
+# ----------------------------------------------------------------------------- low-volume error rate (R5)
+def _err_rules(err, rps):
+    return [s for s in evaluate_rules("x", {"error_rate": err, "throughput": rps}, baseline_rps=None) if s.metric == "error_rate"]
+
+
+def test_one_failure_in_three_calls_is_not_an_incident():
+    # 1 of 3 calls in the 1-minute window: 33.3% at 0.05 req/s. This is what raised a critical incident every hour or two.
+    assert not _err_rules(100 / 3, 3 / 60)
+
+
+def test_two_failures_in_a_minute_still_below_the_count_gate():
+    assert not _err_rules(40.0, 5 / 60)       # 2 failed calls
+    assert not _err_rules(100.0, 2 / 60)      # 2 failed calls and a 100% rate: still only 2 events
+
+
+def test_genuine_failures_still_fire():
+    assert _err_rules(100.0, 3 / 60)          # every one of 3 calls failed
+    assert _err_rules(100.0, 4 / 60)          # payment-like volume, fully failing
+    assert _err_rules(25.0, 20 / 60)          # 5 failed of 20
+    sig = _err_rules(50.0, 0.5)[0]            # 15 failed in the minute
+    assert sig.rule == "error_rate>=20%" and "15 failed calls" in sig.detail
+
+
+def test_error_rate_rule_keeps_its_existing_gates():
+    assert not _err_rules(19.9, 5.0)          # below the 20% threshold even with plenty of failures
+    assert not _err_rules(100.0, 0.04)        # below the 0.05 req/s traffic gate
+    assert not evaluate_rules("x", {"error_rate": 90.0}, baseline_rps=None)  # unknown traffic: never alert
+
+
+# ----------------------------------------------------------------------------- rollout / readiness (R6)
+def _unready(**latest):
+    return [s for s in evaluate_rules("x", {"throughput": 1.0, **latest}, baseline_rps=None) if s.metric == "pods_unready"]
+
+
+def test_pod_that_failed_readiness_raises_a_rollout_alert():
+    sigs = _unready(pods_unready=1.0, replicas_available=1.0)
+    assert len(sigs) == 1 and sigs[0].rule == "rollout_not_ready" and sigs[0].status == "rule"
+    assert "readiness" in sigs[0].detail
+
+
+def test_no_unready_pods_no_alert():
+    assert not _unready(pods_unready=0.0, replicas_available=1.0)
+    assert not _unready(replicas_available=1.0)              # metric missing: never invented
+
+
+def test_rollout_alert_defers_to_the_unavailable_rule():
+    # with no replica available the critical service_unavailable rule already says it; do not add a second alert
+    assert not _unready(pods_unready=1.0, replicas_available=0.0)
+
+
+def test_rollout_alert_is_medium_severity_and_other_rules_stay_critical():
+    from app.services.detection import severity_for
+    roll = _unready(pods_unready=2.0, replicas_available=2.0)[0]
+    assert severity_for(roll) == "medium"
+    crit = [s for s in evaluate_rules("x", {"replicas_available": 0.0}, baseline_rps=None)][0]
+    assert severity_for(crit) == "critical"
+
+
+def test_new_metric_is_catalogued_but_not_statistically_evaluated():
+    assert "pods_unready" in CATALOG and CATALOG["pods_unready"].source == "cluster"
+    import inspect
+
+    import app.worker as w
+    assert '"pods_unready"' not in inspect.getsource(w.analyse)   # rule-only: no statistical baseline on a 0/1 signal

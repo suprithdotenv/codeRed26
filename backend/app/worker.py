@@ -91,11 +91,9 @@ def poll_once(s: Settings, client: httpx.Client | None, dry: bool = False) -> di
     err = None if ok else ("; ".join(problems) or "Prometheus returned no series for any metric (EMPTY)")
     if client is not None and not dry:
         client.post(f"{s.trace_api_url}/api/v1/worker/heartbeat", params={"ok": str(ok).lower(), **({"error": err} if err else {})})
-        try:  # recovery verification for incidents the engineer approved a fix for
-            for inc in client.get(f"{s.trace_api_url}/api/v1/incidents").json()["items"]:
-                if inc["recovery_status"] == "monitoring":
-                    client.post(f"{s.trace_api_url}/api/v1/incidents/{inc['id']}/recovery/check")
-        except (httpx.HTTPError, ValueError, KeyError) as e:
+        try:  # recovery lifecycle: quiet incidents start verification, incidents being verified are checked, healthy ones resolve
+            client.post(f"{s.trace_api_url}/api/v1/incidents/lifecycle/sweep")
+        except httpx.HTTPError as e:
             log.warning("recovery sweep failed", extra={"ctx": {"error": str(e)}})
     return {"ok": ok, "error": err, "events": posted, "signals": results}
 

@@ -49,7 +49,12 @@ def test_unavailable_without_key_creates_no_hypotheses_and_keeps_evidence_states
     assert ev_["evidence"] == [] and set(ev_["quality"].values()) == {"ERROR"}
     detail = client.get(f"/api/v1/incidents/{iid}").json()
     assert detail["ai_investigation"] == "unavailable" and detail["basic_summary"]
-    assert client.post(f"/api/v1/incidents/{iid}/investigate").status_code == 409  # no silent re-run
+    # An "AI was unavailable" round produced no analysis, so it does not lock the incident: a retry is allowed (R9) and the
+    # first round stays in the history, numbered before the retry.
+    assert client.post(f"/api/v1/incidents/{iid}/investigate").status_code == 202
+    again = client.get(f"/api/v1/incidents/{iid}/investigation").json()
+    assert [r["round"] for r in again["rounds"]] == [1, 2] and all(r["status"] == "ai_unavailable" for r in again["rounds"])
+    assert again["rounds"][0]["started_at"] <= again["rounds"][1]["started_at"]
 
 
 def test_validate_request_rules(client):

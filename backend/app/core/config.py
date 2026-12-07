@@ -38,8 +38,23 @@ class Settings(BaseSettings):
     poll_interval_s: int = 30
     worker_stale_after_s: int = 90
 
-    # Incident grouping.
-    grouping_window_s: int = 600
+    # Incident grouping. A new, different alert joins an active incident only if (a) the incident saw activity within the
+    # last grouping_window_s, (b) the incident is younger than grouping_max_age_s and (c) the alerting service is a direct
+    # caller/callee of (or the same as) one of the incident's services. The same alert re-firing always refreshes its own incident.
+    grouping_window_s: int = 180
+    grouping_max_age_s: int = 1800
+
+    # Evidence is collected automatically when an incident opens and again when it grows (read-only queries, throttled).
+    auto_collect_evidence: bool = True
+    evidence_min_interval_s: int = 45
+
+    # Recovery lifecycle. An incident that has been quiet for auto_recovery_quiet_s starts recovery monitoring by itself and is
+    # resolved only after recovery_required_checks consecutive healthy checks. investigating / awaiting_review are never auto-resolved.
+    # OFF by default: turning it on lets TRACE close existing incidents, so it is an explicit decision (TRACE_AUTO_RECOVERY_ENABLED=true).
+    # GET /api/v1/incidents/lifecycle/preview shows what it would do without changing anything.
+    auto_recovery_enabled: bool = False
+    auto_recovery_quiet_s: int = 300
+    recovery_required_checks: int = 5
 
     # Gemini. The key is read from the environment only and is never returned by any endpoint.
     gemini_api_key: str | None = Field(default=None, repr=False)

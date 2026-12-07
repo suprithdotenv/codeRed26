@@ -1,0 +1,466 @@
+"""Incident grouping (R7), evidence collection (R8), investigation retry (R9) and the recovery lifecycle (R10).
+Every test starts from empty tables; the telemetry sources are unreachable by design (see conftest.py)."""
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from tests.test_api import client, ev  # noqa: F401  (fixtures/helpers)
+
+NOW = datetime.now(timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def _clean_db(client):
+    from app.db.session import Base, engine
+    with engine.begin() as c:
+        for t in reversed(Base.metadata.sorted_tables):
+            c.execute(t.delete())
+    yield
+
+
+def post(client, service, metric="error_rate", at=None, **kw):
+    return client.post("/api/v1/incidents/events", json=ev(service, metric=metric, at=at or NOW, **kw)).json()
+
+
+# ----------------------------------------------------------------------------- R7 grouping
+def test_cascade_inside_the_window_joins_one_incident(client):
+    a = post(client, "productcatalogservice", "replicas_available")
+    b = post(client, "frontend", "latency_p95", at=NOW + timedelta(seconds=60))          # direct caller: a symptom
+    c = post(client, "recommendationservice", "latency_p95", at=NOW + timedelta(seconds=75))  # direct caller too
+    assert a["action"] == "created" and b["action"] == "joined" and c["action"] == "joined"
+    assert b["incident_id"] == a["incident_id"] == c["incident_id"]
+
+
+def test_a_later_unrelated_fault_does_not_join_a_cleared_incident(client):
+    a = post(client, "productcatalogservice", "replicas_available")
+    # 4 minutes later nothing in incident A has fired again; frontend is a neighbour, but the incident is quiet
+    b = post(client, "frontend", "latency_p95", at=NOW + timedelta(minutes=4))
+    assert b["action"] == "created" and b["incident_id"] != a["incident_id"]
+
+
+def test_two_hops_is_not_related(client):
+    # frontend -> checkoutservice -> paymentservice: frontend is a caller of payment only transitively
+    a = post(client, "paymentservice")
+    b = post(client, "frontend", "latency_p95", at=NOW + timedelta(seconds=30))
+    assert b["action"] == "created" and b["incident_id"] != a["incident_id"]
+
+
+def test_services_that_do_not_touch_stay_separate(client):
+    a = post(client, "paymentservice")
+    b = post(client, "adservice", "latency_p95", at=NOW + timedelta(seconds=20))
+    assert b["incident_id"] != a["incident_id"]
+
+
+def test_same_service_new_metric_joins(client):
+    a = post(client, "currencyservice", "restarts_5m")
+    b = post(client, "currencyservice", "memory_pct", at=NOW + timedelta(seconds=40))
+    assert b["action"] == "joined" and b["incident_id"] == a["incident_id"]
+
+
+def test_old_incident_refreshes_its_own_alert_but_absorbs_nothing_new(client):
+    old = post(client, "paymentservice", at=NOW - timedelta(minutes=45))          # incident is 45 minutes old
+    again = post(client, "paymentservice", at=NOW)                                   # same alert still firing
+    assert again["action"] == "deduplicated" and again["incident_id"] == old["incident_id"]
+    other = post(client, "checkoutservice", "latency_p95", at=NOW + timedelta(seconds=10))  # a NEW alert: too old to join
+    assert other["action"] == "created" and other["incident_id"] != old["incident_id"]
+
+
+def test_a_continuing_alert_never_opens_a_duplicate_incident(client):
+    first = post(client, "paymentservice")
+    for k in range(1, 6):
+        r = post(client, "paymentservice", at=NOW + timedelta(seconds=30 * k))
+        assert r["action"] == "deduplicated" and r["incident_id"] == first["incident_id"]
+    assert client.get("/api/v1/incidents").json()["total"] == 1
+
+
+def test_replaying_five_fault_runs_gives_separate_incidents(client):
+    """The shape of the audit's EXP-020..024: faults on different services a few minutes apart must not merge."""
+    runs = [("productcatalogservice", "replicas_available"), ("frontend", "latency_p95"), ("currencyservice", "restarts_5m"),
+            ("recommendationservice", "latency_p95")]
+    ids = [post(client, svc, m, at=NOW + timedelta(minutes=5 * i))["incident_id"] for i, (svc, m) in enumerate(runs)]
+    assert len(set(ids)) == 4
+
+
+# ----------------------------------------------------------------------------- R8 evidence: incremental, stable IDs, all services
+from app.core.config import Settings  # noqa: E402
+from app.db.models import EvidenceRecord, Incident, InvestigationRound, SourceResultRow  # noqa: E402
+from app.db.session import SessionLocal  # noqa: E402
+from app.schemas.common import SourceState  # noqa: E402
+from app.services import adapters as A  # noqa: E402
+from app.services import evidence as E  # noqa: E402
+from app.services.topology import get_topology  # noqa: E402
+
+
+class World:
+    """A controllable stand-in for the four read-only sources: whatever is in `data` is what the 'sources' return."""
+
+    def __init__(self):
+        self.data: dict[tuple[str, str], list[A.EvidenceDraft]] = {}
+
+    def draft(self, source, service, rec_id, text, at=None):
+        d = A.EvidenceDraft(source, {"loki": "log", "jaeger": "trace", "prometheus": "metric", "kubernetes": "k8s_event"}[source], rec_id,
+                            service, at or NOW, text, "http://src/x", "q", relevance=0.8)
+        self.data.setdefault((source, service), []).append(d)
+        return d
+
+    def outcome(self, source, service, start, end):
+        recs = [d for d in self.data.get((source, service), [])]
+        return A.SourceOutcome(source, f"{source}: {service}", SourceState.OK if recs else SourceState.EMPTY, f"{len(recs)}", "q", start, end, recs)
+
+
+@pytest.fixture()
+def world(monkeypatch):
+    w = World()
+    monkeypatch.setattr(A, "fetch_metrics", lambda s, services, start, end, env, *a, **k: A.SourceOutcome(
+        "prometheus", "metrics", SourceState.OK, "0", "q", start, end,
+        [d for sv in services for d in w.data.get(("prometheus", sv), [])]))
+    monkeypatch.setattr(A, "fetch_logs", lambda s, svc, start, end, env, *a, **k: w.outcome("loki", svc, start, end))
+    monkeypatch.setattr(A, "fetch_traces", lambda s, svc, start, end, env, *a, **k: w.outcome("jaeger", svc, start, end))
+    monkeypatch.setattr(A, "fetch_kubernetes", lambda s, svc, start, end, env, *a, **k: w.outcome("kubernetes", svc, start, end))
+    return w
+
+
+def _evidence(client, iid):
+    return client.get(f"/api/v1/incidents/{iid}/evidence").json()
+
+
+def test_refresh_is_incremental_ids_stay_stable_and_duplicates_add_nothing(client, world):
+    iid = post(client, "paymentservice")["incident_id"]
+    world.draft("loki", "paymentservice", "pod@1", "card declined for order 1")
+    r1 = client.post(f"/api/v1/incidents/{iid}/evidence/refresh")
+    assert r1.status_code == 200 and r1.json()["added"] == 1 and r1.json()["new_ids"] == ["EV-001"]
+    first = {e["evidence_id"]: e["content"] for e in _evidence(client, iid)["evidence"]}
+
+    r2 = client.post(f"/api/v1/incidents/{iid}/evidence/refresh")            # nothing new at the sources
+    assert r2.status_code == 200 and r2.json()["added"] == 0 and r2.json()["total"] == 1
+
+    world.draft("loki", "paymentservice", "pod@2", "card declined for order 2")   # one genuinely new record
+    r3 = client.post(f"/api/v1/incidents/{iid}/evidence/refresh").json()
+    assert r3["added"] == 1 and r3["new_ids"] == ["EV-002"]
+
+    now = {e["evidence_id"]: e["content"] for e in _evidence(client, iid)["evidence"]}
+    assert now["EV-001"] == first["EV-001"]                                   # the first record kept its ID and content
+    assert list(now) == ["EV-001", "EV-002"] and len(set(now)) == 2           # no duplicate IDs
+    rounds = [r["round"] for r in _evidence(client, iid)["retrievals"]]
+    assert rounds == sorted(rounds) and len(set(rounds)) >= 3                  # every refresh is its own, logged round
+
+
+def test_the_same_source_record_seen_twice_is_stored_once(client, world):
+    iid = post(client, "paymentservice")["incident_id"]
+    world.draft("jaeger", "paymentservice", "trace-abc", "slow checkout trace")
+    world.draft("jaeger", "paymentservice", "trace-abc", "slow checkout trace")   # same record returned twice by the source
+    client.post(f"/api/v1/incidents/{iid}/evidence/refresh")
+    client.post(f"/api/v1/incidents/{iid}/evidence/refresh")
+    assert len(_evidence(client, iid)["evidence"]) == 1
+
+
+def test_next_evidence_id_follows_the_highest_issued_not_the_row_count(client):
+    iid = post(client, "paymentservice")["incident_id"]
+    db = SessionLocal()
+    try:
+        for n in (1, 3):  # a gap: EV-002 does not exist
+            db.add(EvidenceRecord(incident_id=iid, evidence_id=f"EV-{n:03d}", round=0, source="loki", kind="log", source_record_id=f"r{n}",
+                                  service="paymentservice", environment="e", timestamp=NOW, content="x", source_ref="u", query="q", relevance=0.5, meta={}))
+        db.commit()
+        assert E._next_ev(db, iid) == 3          # next issued is EV-004, never a re-used EV-003
+    finally:
+        db.close()
+
+
+def test_refresh_covers_every_affected_service_and_reaches_the_newest_alert(client, world):
+    t0 = NOW - timedelta(minutes=20)
+    iid = post(client, "paymentservice", at=t0)["incident_id"]
+    assert post(client, "checkoutservice", "latency_p95", at=NOW - timedelta(seconds=90))["incident_id"] == iid
+    for svc in ("paymentservice", "checkoutservice"):
+        world.draft("loki", svc, f"{svc}@1", f"{svc} error line")
+        world.draft("kubernetes", svc, f"{svc}-k8s", f"{svc} pod event")
+    client.post(f"/api/v1/incidents/{iid}/evidence/refresh")
+    ev = _evidence(client, iid)["evidence"]
+    assert {e["service"] for e in ev} == {"paymentservice", "checkoutservice"}
+    db = SessionLocal()
+    try:
+        inc = db.get(Incident, iid)
+        ctx = E.resolve_context(inc, get_topology())
+        assert ctx.end >= max(a.detected_at for a in inc.alerts)             # the window is not stuck at first-alert + 5 min
+    finally:
+        db.close()
+
+
+def test_a_collection_already_running_is_refused_not_duplicated(client, world):
+    iid = post(client, "paymentservice")["incident_id"]
+    lock = E._lock_for(iid)
+    assert lock.acquire(blocking=False)
+    try:
+        assert client.post(f"/api/v1/incidents/{iid}/evidence/refresh").status_code == 409
+    finally:
+        lock.release()
+    assert client.post(f"/api/v1/incidents/{iid}/evidence/refresh").status_code == 200
+
+
+def test_evidence_reports_when_it_was_collected_and_whether_it_is_stale(client, world):
+    iid = post(client, "paymentservice")["incident_id"]
+    before = _evidence(client, iid)
+    assert before["stale"] is True and before["collected_at"] is None          # never collected
+    client.post(f"/api/v1/incidents/{iid}/evidence/refresh")
+    after = _evidence(client, iid)
+    assert after["stale"] is False and after["collected_at"] is not None
+
+
+def test_auto_collect_gathers_evidence_for_new_and_grown_incidents(client, world, monkeypatch):
+    monkeypatch.setattr("app.core.config.get_settings", lambda: Settings(_env_file=None, auto_collect_evidence=True, evidence_min_interval_s=0))
+    world.draft("loki", "paymentservice", "p@1", "payment line")
+    iid = post(client, "paymentservice")["incident_id"]                         # background task runs inside TestClient
+    ev = _evidence(client, iid)
+    assert [e["service"] for e in ev["evidence"]] == ["paymentservice"] and ev["stale"] is False
+
+    world.draft("loki", "checkoutservice", "c@1", "checkout line")
+    real_now = lambda: datetime.now(timezone.utc)  # noqa: E731  (alerts are stamped at poll time, before collection)
+    assert post(client, "checkoutservice", "latency_p95", at=real_now())["incident_id"] == iid
+    ev = _evidence(client, iid)
+    assert {e["service"] for e in ev["evidence"]} == {"paymentservice", "checkoutservice"}
+
+    n = len(_evidence(client, iid)["retrievals"])
+    post(client, "paymentservice", at=real_now())                               # same alert again: nothing changed, nothing to gather
+    assert len(_evidence(client, iid)["retrievals"]) == n
+
+
+def test_auto_collect_is_throttled_and_can_be_switched_off(client, world, monkeypatch):
+    monkeypatch.setattr("app.core.config.get_settings", lambda: Settings(_env_file=None, auto_collect_evidence=False))
+    iid = post(client, "paymentservice")["incident_id"]
+    assert _evidence(client, iid)["evidence"] == [] and _evidence(client, iid)["retrievals"] == []
+    monkeypatch.setattr("app.core.config.get_settings", lambda: Settings(_env_file=None, auto_collect_evidence=True, evidence_min_interval_s=3600))
+    world.draft("loki", "paymentservice", "p@1", "payment line")
+    E.auto_collect(iid)                                                          # first collection happens (never collected)
+    n = len(_evidence(client, iid)["retrievals"])
+    assert n > 0
+    post(client, "checkoutservice", "latency_p95", at=datetime.now(timezone.utc))   # stale again, but collected moments ago
+    assert len(_evidence(client, iid)["retrievals"]) == n
+
+
+# ----------------------------------------------------------------------------- R9 retry after ai_unavailable
+def test_ai_unavailable_never_locks_the_incident_and_history_is_kept(client, world):
+    iid = post(client, "paymentservice")["incident_id"]
+    for expected in (1, 2, 3):
+        assert client.post(f"/api/v1/incidents/{iid}/investigate").status_code == 202
+        rounds = client.get(f"/api/v1/incidents/{iid}/investigation").json()["rounds"]
+        assert [r["round"] for r in rounds] == list(range(1, expected + 1))
+        assert all(r["status"] == "ai_unavailable" for r in rounds)
+
+
+def test_a_real_investigation_still_blocks_a_second_one(client, world):
+    iid = post(client, "paymentservice")["incident_id"]
+    db = SessionLocal()
+    try:
+        db.add(InvestigationRound(incident_id=iid, round=1, status="completed", model="m"))
+        db.commit()
+    finally:
+        db.close()
+    assert client.post(f"/api/v1/incidents/{iid}/investigate").status_code == 409
+
+
+def test_retry_after_unavailable_numbers_the_new_rounds_after_the_old_ones(client, world, monkeypatch):
+    """With the AI reachable again, the retry runs a real round and does not overwrite or renumber the failed one."""
+    from app.services import gemini as G
+    from tests.test_investigation import _reply, _settings
+
+    iid = post(client, "paymentservice")["incident_id"]
+    assert client.post(f"/api/v1/incidents/{iid}/investigate").status_code == 202       # recorded as ai_unavailable (round 1)
+    import json as _json
+
+    import httpx
+
+    def handler(request):
+        return httpx.Response(200, json=_reply(status="concluded"))
+    db = SessionLocal()
+    try:
+        from app.services import investigation as I
+        inc = db.get(Incident, iid)
+        res = I.investigate(db, _settings(), inc, get_topology(), transport=httpx.MockTransport(handler))
+        rows = list(db.query(InvestigationRound).filter_by(incident_id=iid).order_by(InvestigationRound.round))
+        assert [(r.round, r.status) for r in rows][0] == (1, "ai_unavailable")          # history untouched
+        assert rows[1].round == 2 and rows[1].status == "completed"                       # the retry continues the numbering
+        assert res["status"] == "concluded"
+    finally:
+        db.close()
+
+
+# ----------------------------------------------------------------------------- R10 recovery lifecycle
+from app.services import recovery as rec  # noqa: E402
+
+
+def auto_settings(**kw):
+    return Settings(_env_file=None, auto_recovery_enabled=True, auto_recovery_quiet_s=300, recovery_required_checks=5, **kw)
+
+
+def healthy(n=1):
+    return [{"service": "paymentservice", "metric": "error_rate", "state": "healthy"}]
+
+
+def unhealthy():
+    return [{"service": "paymentservice", "metric": "error_rate", "state": "unhealthy"}]
+
+
+def unverifiable():
+    return [{"service": "paymentservice", "metric": "error_rate", "state": "unverifiable"}]
+
+
+@pytest.fixture()
+def fast(monkeypatch):
+    """No waiting between checks, and the telemetry verdict is whatever the test feeds in."""
+    monkeypatch.setattr(rec, "MIN_SPACING_S", 0)
+    monkeypatch.setattr(rec, "UNHEALTHY_SPACING_S", 0)
+    feed: list = []
+    monkeypatch.setattr(rec, "_signals", lambda s, inc: feed.pop(0) if feed else healthy())
+    return feed
+
+
+def _quiet_incident(client, minutes=10, status="open"):
+    iid = post(client, "paymentservice")["incident_id"]
+    db = SessionLocal()
+    try:
+        inc = db.get(Incident, iid)
+        inc.last_updated_at = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+        inc.status = status
+        db.commit()
+    finally:
+        db.close()
+    return iid
+
+
+def _sweep(s=None):
+    db = SessionLocal()
+    try:
+        return rec.auto_sweep(db, s or auto_settings())
+    finally:
+        db.close()
+
+
+def _state(client, iid):
+    d = client.get(f"/api/v1/incidents/{iid}").json()
+    return d["status"], d["recovery_status"]
+
+
+def test_automatic_recovery_is_off_by_default():
+    assert Settings(_env_file=None).auto_recovery_enabled is False
+    assert Settings(_env_file=None).recovery_required_checks >= 5
+
+
+def test_a_fresh_incident_is_not_touched(client, fast):
+    iid = post(client, "paymentservice")["incident_id"]
+    assert _sweep()["started"] == [] and _state(client, iid) == ("open", "not_started")
+
+
+def test_nothing_starts_while_the_switch_is_off(client, fast):
+    iid = _quiet_incident(client)
+    db = SessionLocal()
+    try:
+        res = rec.auto_sweep(db, Settings(_env_file=None))
+    finally:
+        db.close()
+    assert res["started"] == [] and _state(client, iid) == ("open", "not_started")
+
+
+def test_quiet_incident_starts_monitoring_and_resolves_only_after_five_healthy_checks(client, fast):
+    iid = _quiet_incident(client)
+    assert _sweep()["started"] == [iid]                       # sweep 1: starts + first healthy check
+    for k in range(2, 5):
+        _sweep()
+        assert _state(client, iid) == ("open", "monitoring"), f"resolved too early after check {k}"
+    last = _sweep()                                             # the fifth consecutive healthy check
+    assert last["resolved"] == [iid] and _state(client, iid) == ("resolved", "recovered")
+    v = client.get(f"/api/v1/incidents/{iid}/recovery").json()
+    assert v["started_automatically"] is True and v["required"] == 5
+    assert [e["event"] for e in v["events"]] == ["auto_started"]
+    assert len(v["history"]) == 5 and all(h["healthy"] for h in v["history"])      # marker rows are not shown as checks
+
+
+def test_an_unhealthy_check_resets_the_streak(client, fast):
+    iid = _quiet_incident(client)
+    fast.extend([healthy(), healthy(), healthy(), unhealthy()])
+    for _ in range(4):
+        _sweep()
+    assert _state(client, iid) == ("open", "monitoring")
+    for _ in range(4):                                          # four healthy in a row is still not five
+        _sweep()
+        assert _state(client, iid)[0] == "open"
+    _sweep()
+    assert _state(client, iid) == ("resolved", "recovered")
+
+
+def test_signals_that_cannot_be_verified_never_resolve(client, fast):
+    iid = _quiet_incident(client)
+    fast.extend([unverifiable()] * 12)
+    for _ in range(12):
+        _sweep()
+    assert _state(client, iid) == ("open", "monitoring")
+
+
+def test_investigating_and_awaiting_review_are_never_started_or_resolved(client, fast):
+    a = _quiet_incident(client, status="investigating")
+    r = _sweep()
+    assert r["started"] == [] and _state(client, a) == ("investigating", "not_started")
+    db = SessionLocal()
+    try:                                                         # verification already running, then someone starts reviewing
+        b_id = post(client, "adservice", "latency_p95")["incident_id"]
+        b = db.get(Incident, b_id)
+        b.last_updated_at = datetime.now(timezone.utc) - timedelta(minutes=10)
+        db.commit()
+    finally:
+        db.close()
+    assert b_id in _sweep()["started"]
+    db = SessionLocal()
+    try:
+        db.get(Incident, b_id).status = "awaiting_review"
+        db.commit()
+    finally:
+        db.close()
+    for _ in range(8):
+        res = _sweep()
+        assert b_id in res["paused"] and b_id not in res["resolved"]
+    assert _state(client, b_id) == ("awaiting_review", "monitoring")
+
+
+def test_an_alert_firing_again_cancels_automatic_verification(client, fast):
+    iid = _quiet_incident(client)
+    _sweep(); _sweep()
+    assert _state(client, iid) == ("open", "monitoring")
+    assert post(client, "paymentservice", at=datetime.now(timezone.utc))["action"] == "deduplicated"   # the alert is firing again
+    assert _state(client, iid) == ("open", "not_started")
+    v = client.get(f"/api/v1/incidents/{iid}/recovery").json()
+    assert [e["event"] for e in v["events"]] == ["auto_started", "auto_reopened"] and v["started_automatically"] is False
+    assert _sweep()["started"] == []                            # it was just updated, so it is not quiet again yet
+
+
+def test_engineer_started_verification_keeps_its_own_rules(client, fast):
+    iid = post(client, "paymentservice")["incident_id"]
+    assert client.post(f"/api/v1/incidents/{iid}/recovery/start").status_code == 200
+    for _ in range(3):
+        _sweep(Settings(_env_file=None))                        # switch off: manual verification is still checked
+    assert _state(client, iid) == ("resolved", "recovered")     # 3 checks, as before
+    assert client.get(f"/api/v1/incidents/{iid}/recovery").json()["required"] == 3
+
+
+def test_preview_changes_nothing_and_explains_each_incident(client, fast):
+    quiet = _quiet_incident(client)
+    fresh = post(client, "adservice", "latency_p95")["incident_id"]
+    review = _quiet_incident(client, status="awaiting_review")
+    before = [_state(client, i) for i in (quiet, fresh, review)]
+    body = client.get("/api/v1/incidents/lifecycle/preview").json()
+    rows = {r["incident_id"]: r for r in body["incidents"]}
+    assert rows[quiet]["action"] == "would_start_and_could_resolve"
+    assert rows[fresh]["action"] == "wait"
+    assert rows[review]["action"] == "never_auto_resolved"
+    assert body["settings"]["enabled"] is False
+    assert [_state(client, i) for i in (quiet, fresh, review)] == before          # nothing was written
+    db = SessionLocal()
+    try:
+        assert db.query(rec.RecoveryCheck).count() == 0
+    finally:
+        db.close()
+
+
+def test_sweep_endpoint_is_what_the_worker_calls(client, fast):
+    iid = post(client, "paymentservice")["incident_id"]
+    res = client.post("/api/v1/incidents/lifecycle/sweep")
+    assert res.status_code == 200 and set(res.json()) == {"started", "checked", "resolved", "paused"}
+    assert _state(client, iid) == ("open", "not_started")

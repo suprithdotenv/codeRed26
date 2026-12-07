@@ -18,6 +18,8 @@ _CPU = 'rate(container_cpu_usage_seconds_total{namespace="default",container!=""
 _MEM = 'container_memory_working_set_bytes{namespace="default",container!=""}'
 _MEM_LIMIT = 'kube_pod_container_resource_limits{namespace="default",resource="memory"}'
 _RESTARTS = 'increase(kube_pod_container_status_restarts_total{namespace="default"}[5m])'
+# 1 for a pod that was not Ready at any moment in the last 2 minutes (kube-state-metrics emits condition="false" = 1 while unready)
+_UNREADY_2M = 'max_over_time(kube_pod_status_ready{namespace="default",condition="false"}[2m])'
 
 
 def _by_pod(expr: str) -> str:
@@ -51,6 +53,8 @@ CATALOG: dict[str, MetricDef] = {m.name: m for m in [
               "up", False, 1.0, "cluster"),
     MetricDef("restarts_5m", "Container restarts (5 min)", "count",
               "sum by (service_name)(" + _by_pod(_RESTARTS) + ")", "up", False, 1.0, "cluster"),
+    MetricDef("pods_unready", "Pods that failed readiness (last 2 min)", "count",
+              "sum by (service_name)(" + _by_pod(_UNREADY_2M) + ")", "up", False, 1.0, "cluster"),
     MetricDef("replicas_available", "Available replicas", "count",
               'sum by (service_name)(label_replace(kube_deployment_status_replicas_available{namespace="default"},'
               ' "service_name", "$1", "deployment", "(.*)"))', "down", False, 1.0, "cluster"),

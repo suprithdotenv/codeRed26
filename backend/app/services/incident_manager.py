@@ -4,13 +4,14 @@ incident when its service is dependency-related to a service already in that inc
 import logging
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.db.models import Alert, Incident, utcnow
 from app.schemas.common import IncidentStatus, Severity
 from app.schemas.incidents import AnomalyEvent, EventResult
+from app.services.recovery import reopen_if_monitored_automatically
 from app.services.topology import Topology
 
 log = logging.getLogger("trace.incidents")
@@ -53,14 +54,32 @@ def alert_role(topo: Topology, origin: str, service: str) -> str:
 
 
 def _find_group_target(db: Session, topo: Topology, ev: AnomalyEvent) -> Incident | None:
-    window = timedelta(seconds=get_settings().grouping_window_s)
-    stmt = select(Incident).where(
+    """Which active incident, if any, does this alert belong to?
+
+    1. The same alert (service + metric) already open in a recently active incident: it is the same problem continuing,
+       whatever the incident's age, so it refreshes that incident instead of opening a duplicate.
+    2. A different alert joins only a young incident that was active recently and whose services directly neighbour the
+       alerting service. Transitive "related" is deliberately not used: with `frontend` calling almost everything it made
+       every service related to every incident and merged unrelated faults into one long-lived incident."""
+    cfg = get_settings()
+    window = timedelta(seconds=cfg.grouping_window_s)
+    max_age = timedelta(seconds=cfg.grouping_max_age_s)
+    fp = fingerprint(ev)
+    cutoff = ev.detected_at - window
+    # An incident whose recovery is being verified stays a candidate for its own alert however long it has been quiet:
+    # if that alert fires again the problem has not gone away, and a duplicate incident would hide that.
+    candidates = list(db.scalars(select(Incident).where(
         Incident.status.in_([s.value for s in ACTIVE]),
-        Incident.last_updated_at >= ev.detected_at - window,
-    )
-    for inc in db.scalars(stmt):
+        or_(Incident.last_updated_at >= cutoff, Incident.recovery_status == "monitoring")).order_by(Incident.first_detected_at)))
+    for inc in candidates:
+        if any(a.fingerprint == fp for a in inc.alerts):
+            return inc
+    for inc in candidates:
+        if inc.last_updated_at < cutoff or ev.detected_at - inc.first_detected_at > max_age:
+            continue
         members = {inc.service, *inc.related_services}
-        if ev.service in members or any(topo.related(ev.service, m) for m in members):
+        neighbours = topo.callees(ev.service) | topo.callers(ev.service)
+        if ev.service in members or members & neighbours:
             return inc
     return None
 
@@ -79,11 +98,12 @@ def ingest_event(db: Session, topo: Topology, ev: AnomalyEvent) -> EventResult:
             dup.duplicate_count += 1
             dup.current_value = ev.current_value if ev.current_value is not None else dup.current_value
             target.last_updated_at = now
+            reopen_if_monitored_automatically(db, target)
             db.commit()
             return EventResult(incident_id=target.id, action="deduplicated",
                                reason=f"same service+metric already alerting in {target.id}")
         action, inc = "joined", target
-        reason = f"{ev.service} is dependency-related to {target.service} within the grouping window"
+        reason = f"{ev.service} directly calls or is called by a service of {target.id} within the grouping window"
     else:
         action = "created"
         reason = "no active related incident"
@@ -112,6 +132,7 @@ def ingest_event(db: Session, topo: Topology, ev: AnomalyEvent) -> EventResult:
     inc.first_detected_at = min(a.detected_at for a in alerts)
     inc.last_updated_at = now
     inc.title = f"{topo.services[origin].label} service failure"
+    reopen_if_monitored_automatically(db, inc)
     db.commit()
     log.info("event ingested", extra={"ctx": {"incident": inc.id, "action": action, "service": ev.service}})
     return EventResult(incident_id=inc.id, action=action, reason=reason)
