@@ -170,8 +170,8 @@ def evaluate_rules(service: str, latest: dict[str, float | None], baseline_rps: 
     # Only when the service is still serving: if no replica is available the critical service_unavailable rule already says so.
     if unready is not None and unready >= RULE_UNREADY_PODS and (avail is None or avail >= 0.5):
         out.append(Signal("pods_unready", "rule", current=unready, rule="rollout_not_ready",
-                          detail=f"{unready:.0f} pod(s) failed readiness in the last 2 minutes (a rollout or configuration problem); "
-                                 "the service is still served by its other replicas"))
+                          detail=f"{unready:.0f} pod(s) were replaced or failed readiness in the last 2 minutes (a pod failure, rollout or "
+                                 "configuration problem); the service is still served by its other replicas"))
     if rps is not None and rps < NEAR_ZERO_RPS and baseline_rps is not None and baseline_rps >= NORMALLY_BUSY_RPS:
         out.append(Signal("throughput", "rule", current=rps, rule="traffic_near_zero",
                           baseline_median=baseline_rps,

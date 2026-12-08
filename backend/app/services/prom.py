@@ -19,7 +19,11 @@ _MEM = 'container_memory_working_set_bytes{namespace="default",container!=""}'
 _MEM_LIMIT = 'kube_pod_container_resource_limits{namespace="default",resource="memory"}'
 _RESTARTS = 'increase(kube_pod_container_status_restarts_total{namespace="default"}[5m])'
 # 1 for a pod that was not Ready at any moment in the last 2 minutes (kube-state-metrics emits condition="false" = 1 while unready)
-_UNREADY_2M = 'max_over_time(kube_pod_status_ready{namespace="default",condition="false"}[2m])'
+# A replacement pod can become Ready between two 15 s scrapes, so the unready series alone may never be sampled (measured: it was
+# seen 3 of 3 times at 3 s sampling, but a pod that readies in under one scrape interval is invisible). A pod younger than 2 minutes
+# stays visible for the whole window whatever the timing, so the signal is the union of "was unready" and "was just created".
+_UNREADY_2M = ('(max by (pod)(max_over_time(kube_pod_status_ready{namespace="default",condition="false"}[2m]))'
+               ' or max by (pod)(((time() - kube_pod_created{namespace="default"}) < 120) * 0 + 1))')
 
 
 def _by_pod(expr: str) -> str:
@@ -53,7 +57,7 @@ CATALOG: dict[str, MetricDef] = {m.name: m for m in [
               "up", False, 1.0, "cluster"),
     MetricDef("restarts_5m", "Container restarts (5 min)", "count",
               "sum by (service_name)(" + _by_pod(_RESTARTS) + ")", "up", False, 1.0, "cluster"),
-    MetricDef("pods_unready", "Pods that failed readiness (last 2 min)", "count",
+    MetricDef("pods_unready", "Pods replaced or not ready (last 2 min)", "count",
               "sum by (service_name)(" + _by_pod(_UNREADY_2M) + ")", "up", False, 1.0, "cluster"),
     MetricDef("replicas_available", "Available replicas", "count",
               'sum by (service_name)(label_replace(kube_deployment_status_replicas_available{namespace="default"},'
