@@ -165,3 +165,14 @@ def test_gemini_429_exhaustion_is_ai_unavailable_with_status_log(client, monkeyp
     r = client.get(f"/api/v1/incidents/{iid}/investigation").json()["rounds"][0]
     assert r["status"] == "ai_unavailable" and r["http_statuses"] == [429, 429, 429] and r["retries"] == 2
     assert client.get(f"/api/v1/incidents/{iid}/evidence").json()["evidence"]  # evidence still visible
+
+
+def test_float_noise_in_measurements_does_not_trip_the_pan_gate():
+    """Live (INC-063): a value like 56.614583333333336 matched the 15-19 digit PAN probe and the whole prompt was refused."""
+    import json
+    from app.services.evidence_package import _round_floats
+    from app.services.redaction import contains_sensitive
+    pkg = {"evidence": [{"value": 56.614583333333336}, {"value": 0.09184665005448156}], "n": 3}
+    assert contains_sensitive(json.dumps(pkg))
+    out = _round_floats(pkg)
+    assert not contains_sensitive(json.dumps(out)) and out["evidence"][0]["value"] == 56.6146 and out["n"] == 3

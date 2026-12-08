@@ -49,6 +49,18 @@ def _evidence_item(r: EvidenceRecord) -> dict:
             "source_record_id": (r.source_record_id or "")[:LOCATOR_CHARS]}
 
 
+def _round_floats(obj, digits: int = 6):
+    """Measurements carry 15-17 digit float noise (56.614583333333336). That is meaningless to the model, costs tokens, and is
+    indistinguishable from a card number to the last-gate PAN probe, which would then refuse the whole prompt."""
+    if isinstance(obj, float):
+        return float(f"{obj:.{digits}g}")
+    if isinstance(obj, list):
+        return [_round_floats(x, digits) for x in obj]
+    if isinstance(obj, dict):
+        return {k: _round_floats(v, digits) for k, v in obj.items()}
+    return obj
+
+
 def build(db: Session, s: Settings, inc: Incident, ctx: E.Context, rnd: int, topo: Topology | None = None) -> dict:
     """Build the redacted, size-bounded package for investigation round `rnd` (1-based)."""
     topo = topo or get_topology()
@@ -78,4 +90,4 @@ def build(db: Session, s: Settings, inc: Incident, ctx: E.Context, rnd: int, top
     while len(json.dumps(pkg, default=str)) > s.max_prompt_chars and pkg["evidence"]:
         pkg["evidence"].pop()
         pkg["omitted_evidence"] += 1
-    return pkg
+    return _round_floats(pkg)
