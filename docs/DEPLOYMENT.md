@@ -17,6 +17,7 @@ processes on one machine) that has been verified, and notes what is **not** cove
 with the command above, for example after a backend change restart the API and the worker but not the proxies.
 
 **Start order:** cluster and observability pods, read proxy, chaos proxy, API (wait for `/api/v1/health`), worker, UI.
+**Detection code lives in the worker, not the API**: after changing detection rules restart the worker as well as the API.
 **Never restart the API while an experiment is running**: the experiment watchdog resumes after a restart, but you lose the live view.
 
 ## 2. Pre-flight checks
@@ -90,6 +91,9 @@ docker build -t trace-frontend frontend/
 ```
 
 The containers still need network access to the cluster's Prometheus, Loki, Jaeger and Kubernetes API (for example via the read-only proxy).
+Both images were built and smoke-tested (backend: runs as uid 10001, health check passes, topology loads, WAL database in `/data`; frontend: serves the
+UI). Notes: the frontend image is large (about 1.4 GB, no standalone output build); the API listens on `127.0.0.1` by default, so a UI container needs the API
+bound to a reachable address (`--host 0.0.0.0` behind your own network controls, with `TRACE_API_TOKEN` set) and `BACKEND_URL` pointing at it.
 Cluster-side manifests for TRACE itself are **not** provided: TRACE runs outside the cluster.
 
 ## 8. Local demo readiness versus production readiness
