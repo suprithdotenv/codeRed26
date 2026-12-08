@@ -1,0 +1,5 @@
+*
+!backend/pyproject.toml
+!backend/app
+!config
+**/__pycache__
