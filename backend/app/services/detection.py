@@ -25,9 +25,9 @@ FAST_CONFIRM_CHECKS = 2
 FAST_Z = 20.0
 FAST_RATIO = 5.0
 # Absolute floor for STATISTICAL alerts on upward metrics: a shift is only worth an incident if the value itself is worth worrying about.
-# Memory at 41% -> 50% of its limit is a large robust-z on a very quiet series but no OOM risk (and it recurs after every pod
+# Memory at 41% -> 50% (or a 70-77% start-up peak of a replaced pod) is a large robust-z on a quiet series but no OOM risk (and it recurs after every pod
 # replacement while a new pod warms up). Real memory problems are caught by the >=95% rule and the crash-loop rule.
-STATISTICAL_MIN_VALUE = {"memory_pct": 70.0}
+STATISTICAL_MIN_VALUE = {"memory_pct": 80.0}
 MIN_BASELINE_POINTS = 20     # fewer points than this => "learning", never an alert
 MIN_RPS_FOR_STATISTICAL = 0.2  # statistical alerts on rate-based metrics need real traffic (PDF §5.6)
 NEAR_ZERO_RPS = 0.01

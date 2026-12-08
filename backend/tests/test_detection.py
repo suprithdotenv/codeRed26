@@ -160,5 +160,5 @@ def test_statistical_memory_shift_far_below_the_limit_is_not_an_incident():
     quiet = [41.0 + (i % 3) * 0.3 for i in range(60)]
     s = evaluate_metric(mem, quiet + [50.0, 50.5, 50.2], rps=None)                 # +9 points on a very quiet series: huge z, no OOM risk
     assert s.status == "normal" and "minimum" in s.detail
-    assert evaluate_metric(mem, quiet + [78.0, 79.0, 78.5], rps=None).status == "anomalous"   # a genuine rise toward the limit still fires
+    assert evaluate_metric(mem, quiet + [88.0, 89.0, 88.5], rps=None).status == "anomalous"   # a genuine rise toward the limit still fires
     assert any(x.rule == "memory>=95%" for x in evaluate_rules("checkoutservice", {"memory_pct": 96.0}, None))   # the critical rule is untouched
