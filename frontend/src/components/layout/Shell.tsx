@@ -80,12 +80,12 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
       <button className="btn btn-quiet lg:hidden" aria-label="Open navigation" onClick={onMenu}><Menu className="size-5" /></button>
       <Link href="/" className="lg:hidden"><Logo /></Link>
       <GlobalSearch className="hidden min-w-0 max-w-[880px] flex-1 sm:block" />
-      <div className="ml-auto flex items-center gap-2.5">
+      <div className="ml-auto flex items-center gap-1.5 sm:gap-2.5">
         {sys.data && <span className="hidden items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-[13px] font-medium text-muted xl:flex" title="The cluster TRACE is observing"><Server className="size-4 text-dim" />{sys.data.environment}<span className="text-dim">·</span>{sys.data.application}</span>}
         <span className="hidden items-center gap-1.5 rounded-xl px-2 text-[13px] font-medium text-muted md:flex" title={sys.title}><span className={cn("size-2 rounded-full", DOTC[sys.state], sys.state === "ok" && "pulse text-ok")} />{sys.state === "ok" ? "Live" : sys.state === "wait" ? "Connecting" : sys.state === "crit" ? "Offline" : "Partial"}</span>
         <Link href="/incidents" aria-label={`Incidents, ${active.length} active`} className="relative grid size-10 place-items-center rounded-xl text-muted hover:bg-tint hover:text-fg">
           <Bell className="size-[19px]" />{active.length > 0 && <span className="absolute right-1 top-1 grid min-w-[17px] place-items-center rounded-full bg-crit px-1 text-[10.5px] font-bold leading-[17px] text-white">{active.length}</span>}</Link>
-        <Link href={active[0] ? `/incidents/${active[0].id}?tab=investigation` : "/investigations"} className="btn btn-primary h-10 rounded-xl px-4 font-semibold">New Investigation</Link>
+        <Link href={active[0] ? `/incidents/${active[0].id}?tab=investigation` : "/investigations"} className="btn btn-primary h-10 rounded-xl px-3 font-semibold sm:px-4">New Investigation</Link>
       </div>
     </header>
   );
