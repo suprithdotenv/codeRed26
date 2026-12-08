@@ -26,7 +26,7 @@ from app.services import gemini as G
 from app.services import safety
 from app.services import verification as V
 from app.services.prom import CATALOG
-from app.services.redaction import redact_obj
+from app.services import evidence_package as EP
 from app.services.topology import Topology
 
 log = logging.getLogger("trace.investigation")
@@ -182,26 +182,8 @@ def execute_request(s: Settings, req: dict, ctx: E.Context) -> A.SourceOutcome:
 
 # ----------------------------------------------------------------------------- package
 def build_package(db: Session, s: Settings, inc: Incident, ctx: E.Context, rnd: int, new_ids: set[str] | None = None) -> dict:
-    rows = list(db.scalars(select(EvidenceRecord).where(EvidenceRecord.incident_id == inc.id)))
-    rows.sort(key=lambda r: (-r.relevance, r.timestamp))
-    items = [{"id": r.evidence_id, "source": r.source, "kind": r.kind, "service": r.service,
-              "timestamp": r.timestamp.strftime("%Y-%m-%dT%H:%M:%SZ"), "content": r.content, "value": r.value, "unit": r.unit,
-              "metric": r.metric, "trace_id": r.trace_id} for r in rows]
-    pkg = {
-        "incident": {"id": inc.id, "service": inc.service, "severity": inc.severity, "environment": inc.environment,
-                     "detected_at": inc.first_detected_at.strftime("%Y-%m-%dT%H:%M:%SZ")},
-        "anomalies": [{"service": a.service, "metric": a.metric, "current_value": a.current_value, "baseline": a.baseline,
-                       "unit": a.unit, "trigger": a.trigger, "rule": a.rule, "at": a.detected_at.strftime("%Y-%m-%dT%H:%M:%SZ")} for a in inc.alerts],
-        "related_services": ctx.services, "dependency_hint": {"suspected_origin_is_structural_only": True},
-        "window": {"start": ctx.start.strftime("%Y-%m-%dT%H:%M:%SZ"), "end": ctx.end.strftime("%Y-%m-%dT%H:%M:%SZ")},
-        "evidence": items, "evidence_quality": E.quality(db, inc.id),
-        "evidence_gaps": [{"source": g["source"], "state": g["state"], "what": g["label"], "detail": g["detail"][:240]} for g in E.gaps(db, inc.id)][:12],
-        "allowed_metrics": list(CATALOG), "investigation_round": rnd, "maximum_rounds": s.max_investigation_rounds,
-    }
-    pkg = redact_obj(pkg)
-    while len(json.dumps(pkg, default=str)) > s.max_prompt_chars and pkg["evidence"]:  # bound the context: drop least relevant
-        pkg["evidence"].pop()
-    return pkg
+    """The evidence package is prepared by the evidence side (Member 3): see services/evidence_package.py."""
+    return EP.build(db, s, inc, ctx, rnd)
 
 
 # ----------------------------------------------------------------------------- main loop

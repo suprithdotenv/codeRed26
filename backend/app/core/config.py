@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     health_fresh_window_s: int = 150
     grouping_window_s: int = 180
     grouping_max_age_s: int = 1800
+    # Cooldown (services/cooldown.py): after an incident is resolved, the same STATISTICAL alert (service + metric) does not open
+    # a new incident for this many seconds. Critical rules and manual alerts are never held back. 0 switches it off.
+    alert_cooldown_s: int = 300
 
     # Evidence is collected automatically when an incident opens and again when it grows (read-only queries, throttled).
     auto_collect_evidence: bool = True

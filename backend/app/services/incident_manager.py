@@ -11,6 +11,7 @@ from app.core.config import get_settings
 from app.db.models import Alert, Incident, utcnow
 from app.schemas.common import IncidentStatus, Severity
 from app.schemas.incidents import AnomalyEvent, EventResult
+from app.services import cooldown
 from app.services.recovery import reopen_if_monitored_automatically
 from app.services.topology import Topology
 
@@ -120,6 +121,11 @@ def ingest_event(db: Session, topo: Topology, ev: AnomalyEvent) -> EventResult:
                                reason=f"same service+metric already alerting in {target.id}")
         action, inc = "joined", target
         reason = f"{ev.service} is a direct caller of a service in {target.id}, or a direct callee of its origin, within the grouping window"
+    elif (hit := cooldown.check(db, fp, ev.trigger.value, ev.detected_at, get_settings().alert_cooldown_s)) is not None:
+        # No active incident wants this alert, but the same statistical alert was just resolved: snooze it instead of
+        # opening a new incident. Nothing is written; the worker logs the "suppressed" action it gets back.
+        log.info("event suppressed by cooldown", extra={"ctx": {"incident": hit.incident_id, "fingerprint": fp}})
+        return EventResult(incident_id=hit.incident_id, action="suppressed", reason=hit.reason(fp))
     else:
         action = "created"
         reason = "no active related incident"

@@ -5,6 +5,7 @@ from fastapi import FastAPI
 
 from app.api.v1.routes import router
 from app.api.v1.routes_admin import router as router_admin
+from app.api.v1.routes_evidence import router as router_evidence
 from app.api.v1.routes_phase2 import router as router_phase2
 from app.api.v1.routes_telemetry import router as router_telemetry
 from app.core.config import get_settings
@@ -30,3 +31,4 @@ app.include_router(router)
 app.include_router(router_phase2)
 app.include_router(router_admin)
 app.include_router(router_telemetry)
+app.include_router(router_evidence)
