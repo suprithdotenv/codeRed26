@@ -17,6 +17,13 @@ CONSISTENCY = 0.6745         # PDF §5.4: z = 0.6745 * (x - median) / MAD
 EWMA_LAMBDA = 0.3            # configurable per metric (PDF §5.5); one default is used for all metrics here
 EWMA_LIMIT_SIGMAS = 2.0      # EWMA must sit this many robust sigmas from the median to confirm a trend
 CONFIRM_CHECKS = 3           # PDF §5.6 (~90 s at 30 s)
+# Fast confirmation for EXTREME, sustained deviations. A fault that is 200x the normal latency can be over (or rolled back) before
+# three 30 s checks have passed. Two consecutive checks suffice only when every one of them is far outside the learned range
+# (robust z >= FAST_Z) AND at least FAST_RATIO times the learned median, on a metric that alerts upwards. Ordinary drift keeps
+# the 3-check rule.
+FAST_CONFIRM_CHECKS = 2
+FAST_Z = 20.0
+FAST_RATIO = 5.0
 MIN_BASELINE_POINTS = 20     # fewer points than this => "learning", never an alert
 MIN_RPS_FOR_STATISTICAL = 0.2  # statistical alerts on rate-based metrics need real traffic (PDF §5.6)
 NEAR_ZERO_RPS = 0.01
@@ -129,7 +136,9 @@ def evaluate_metric(m: MetricDef, history: list[float], rps: float | None) -> Si
     confirmed = bool(ew_ok[-1] and trend_up)
     traffic_ok = True if (not m.rate_based or rps is None) else rps >= MIN_RPS_FOR_STATISTICAL
     lo, hi = b.band
-    fire = consecutive >= CONFIRM_CHECKS and confirmed and traffic_ok
+    fast = (m.direction == "up" and consecutive >= FAST_CONFIRM_CHECKS
+            and all(z >= FAST_Z and x >= FAST_RATIO * max(b.median, m.scale_floor) for z, x in zip(zs[-FAST_CONFIRM_CHECKS:], recent[-FAST_CONFIRM_CHECKS:])))
+    fire = (consecutive >= CONFIRM_CHECKS or fast) and confirmed and traffic_ok
     if m.rate_based and rps is None:
         traffic_ok = None  # unknown traffic: do not alert statistically (see worker)
         fire = False
@@ -138,7 +147,7 @@ def evaluate_metric(m: MetricDef, history: list[float], rps: float | None) -> Si
                  consecutive=consecutive, traffic_ok=traffic_ok)
     if consecutive and not fire:
         why = []
-        if consecutive < CONFIRM_CHECKS:
+        if consecutive < CONFIRM_CHECKS and not fast:
             why.append(f"only {consecutive}/{CONFIRM_CHECKS} consecutive abnormal checks")
         if not confirmed:
             why.append("EWMA does not confirm a sustained trend")

@@ -89,7 +89,7 @@ SCENARIOS: dict[str, Scenario] = {s.id: s for s in [
     Scenario("network_latency", "Network latency",
              "Adds fixed delay (tc netem) to the target's outgoing traffic towards ONE downstream service, via a short-lived "
              "self-cleaning container. Other traffic is unaffected.",
-             90, 300, "Calls from the target to the chosen downstream become slower.",
+             120, 300, "Calls from the target to the chosen downstream become slower.",
              "The injected container removes the rule when the duration ends; early rollback recreates the pod, which clears it.",
              [{"name": "delay_ms", "label": "Added delay (ms)", "type": "int", "min": 50, "max": 1000, "default": 300},
               {"name": "downstream", "label": "Downstream service", "type": "downstream"}]),

@@ -127,3 +127,29 @@ def test_new_metric_is_catalogued_but_not_statistically_evaluated():
 
     import app.worker as w
     assert '"pods_unready"' not in inspect.getsource(w.analyse)   # rule-only: no statistical baseline on a 0/1 signal
+
+
+# ----------------------------------------------------------------------------- fast confirmation of extreme deviations
+def test_extreme_sustained_latency_fires_after_two_checks():
+    base = noisy(60)                                   # ~100 ms, sd 3
+    assert evaluate_metric(LAT, base + [1000.0], rps=5).status == "normal"                  # one point is never enough
+    assert evaluate_metric(LAT, base + [1000.0, 1000.0], rps=5).status == "anomalous"       # 10x the median, two checks in a row
+
+
+def test_moderate_shift_still_needs_three_checks():
+    base = noisy(60)
+    assert evaluate_metric(LAT, base + [400.0, 400.0], rps=5).status == "normal"            # 4x: below the 5x ratio guard
+    assert evaluate_metric(LAT, base + [400.0, 400.0, 400.0], rps=5).status == "anomalous"
+
+
+def test_two_extreme_points_with_a_normal_one_between_do_not_fire():
+    base = noisy(60)
+    assert evaluate_metric(LAT, base + [1000.0, 100.0, 1000.0], rps=5).status == "normal"   # not consecutive
+
+
+def test_fast_path_never_applies_to_metrics_that_alert_downwards_or_without_traffic():
+    thr = CATALOG["throughput"]
+    assert thr.direction != "up"                       # the fast path is for upward deviations only
+    assert evaluate_metric(thr, noisy(60, mu=50, sd=2) + [0.0, 0.0], rps=0.0).status == "normal"
+    low_traffic = evaluate_metric(ERR, noisy(60, mu=1, sd=0.2) + [60.0, 60.0], rps=0.05)     # error rate needs real traffic
+    assert low_traffic.status == "normal"
