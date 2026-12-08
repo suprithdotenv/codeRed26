@@ -143,7 +143,7 @@ export interface AnomalyEventInput {
 }
 export interface EventResult {
   incident_id: string;
-  action: "created" | "joined" | "deduplicated";
+  action: "created" | "joined" | "deduplicated" | "suppressed";
   reason: string;
 }
 

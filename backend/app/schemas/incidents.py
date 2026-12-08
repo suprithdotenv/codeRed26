@@ -69,7 +69,7 @@ class IncidentDetail(IncidentSummary):
 
 class EventResult(BaseModel):
     incident_id: str
-    action: str  # created | joined | deduplicated
+    action: str  # created | joined | deduplicated | suppressed (cooldown after a resolved incident)
     reason: str
 
 
