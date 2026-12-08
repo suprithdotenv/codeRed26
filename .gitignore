@@ -7,6 +7,9 @@
 .run/
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
+*.db.before-restore-*
 *.log
 evaluation/snapshots/
 evaluation/results/
