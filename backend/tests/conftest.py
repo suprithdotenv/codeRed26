@@ -16,3 +16,4 @@ os.environ["TRACE_CHAOS_RECOVERY_TIMEOUT_S"] = "3"
 # the unreachable sources on every event); the tests that cover them turn them on explicitly.
 os.environ["TRACE_AUTO_COLLECT_EVIDENCE"] = "false"
 os.environ["TRACE_AUTO_RECOVERY_ENABLED"] = "false"
+os.environ["TRACE_RATE_LIMIT_PER_MIN"] = "0"   # the general suite posts hundreds of events; test_security enables it explicitly

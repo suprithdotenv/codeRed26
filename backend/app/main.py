@@ -9,6 +9,7 @@ from app.api.v1.routes_phase2 import router as router_phase2
 from app.api.v1.routes_telemetry import router as router_telemetry
 from app.core.config import get_settings
 from app.core.logging import configure_logging
+from app.core.security import SecurityMiddleware
 from app.db.session import init_db
 from app.services import chaos
 
@@ -24,6 +25,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="TRACE API", version="0.1.0", lifespan=lifespan)
+app.add_middleware(SecurityMiddleware)
 app.include_router(router)
 app.include_router(router_phase2)
 app.include_router(router_admin)

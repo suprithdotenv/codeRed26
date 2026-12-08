@@ -106,7 +106,7 @@ def main() -> None:
     s = get_settings()
     configure_logging(s.log_level)
     log.info("monitoring worker starting", extra={"ctx": {"interval_s": s.poll_interval_s, "api": s.trace_api_url}})
-    with httpx.Client(timeout=15) as client:
+    with httpx.Client(timeout=15, headers={"Authorization": f"Bearer {s.api_token}"} if s.api_token else {}) as client:
         while True:
             started = time.monotonic()
             try:
