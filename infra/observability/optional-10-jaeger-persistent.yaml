@@ -1,0 +1,46 @@
+# OPTIONAL replacement for 10-jaeger.yaml: Jaeger with disk-backed (Badger) traces on a PersistentVolumeClaim.
+# Apply INSTEAD of 10-jaeger.yaml (kubectl apply -f this file; the Deployment is replaced, the Service is unchanged).
+#
+# Verified on an isolated instance (not under TRACE's real fault load): traces ingested over OTLP/HTTP stay searchable after the
+# pod is deleted and recreated; new traces are ingested afterwards; 4,200 synthetic traces (about 100k spans) used ~34 MB of disk.
+# NOT soaked for 60 minutes under real experiments, which is why the default manifest remains the in-memory one. See
+# docs/verification/FINAL_DEMO_READINESS_REPORT.md. The `Recreate` strategy is required: Badger allows one process on its directory.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: jaeger-badger, namespace: observability}
+spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 2Gi}}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: jaeger, namespace: observability, labels: {app: jaeger, app.kubernetes.io/part-of: trace-observability}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: jaeger}}
+  template:
+    metadata: {labels: {app: jaeger}}
+    spec:
+      securityContext: {fsGroup: 10001}          # jaeger runs as uid 10001 and must be able to write the volume
+      containers:
+      - name: jaeger
+        image: jaegertracing/all-in-one:1.62.0
+        # No --memory.max-traces: Jaeger refuses to start with it when the storage type is badger.
+        env:
+        - {name: COLLECTOR_OTLP_ENABLED, value: "true"}
+        - {name: SPAN_STORAGE_TYPE, value: badger}
+        - {name: BADGER_EPHEMERAL, value: "false"}
+        - {name: BADGER_DIRECTORY_KEY, value: /badger/key}
+        - {name: BADGER_DIRECTORY_VALUE, value: /badger/data}
+        - {name: BADGER_SPAN_STORE_TTL, value: 2h}      # same retention as Prometheus
+        - {name: GOMEMLIMIT, value: "450MiB"}
+        ports:
+        - {containerPort: 16686, name: ui}
+        - {containerPort: 4317, name: otlp-grpc}
+        - {containerPort: 4318, name: otlp-http}
+        resources:
+          requests: {cpu: 50m, memory: 128Mi}
+          limits: {memory: 640Mi}
+        readinessProbe: {httpGet: {path: /, port: 16686}, periodSeconds: 5}
+        volumeMounts: [{name: badger, mountPath: /badger}]
+      volumes:
+      - {name: badger, persistentVolumeClaim: {claimName: jaeger-badger}}
