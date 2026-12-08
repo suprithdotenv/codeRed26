@@ -31,7 +31,21 @@ def active_incidents(db: Session) -> list[Incident]:
 
 def build_topology(db: Session, topo: Topology, s: Settings) -> TopologyResponse:
     worker = worker_status(db, s)
-    incidents = active_incidents(db)
+    all_open = active_incidents(db)
+    # Health reflects the CURRENT situation. A fault that persists is re-observed on every poll, which refreshes the incident, so an
+    # incident that has had no alert for a while is not evidence that its service is failing now. It stays linked to the service
+    # (active_incident_ids) but does not colour it.
+    horizon = datetime.now(timezone.utc) - timedelta(seconds=s.health_fresh_window_s)
+
+    def _fresh(i: Incident) -> bool:
+        t = i.last_updated_at if i.last_updated_at.tzinfo else i.last_updated_at.replace(tzinfo=timezone.utc)
+        return t >= horizon
+    incidents = [i for i in all_open if _fresh(i)]
+    stale_of: dict[str, list[Incident]] = {}
+    for inc in all_open:
+        if not _fresh(inc):
+            for sid in {inc.service, *topo.transitive_callers(inc.service)}:
+                stale_of.setdefault(sid, []).append(inc)
     origin_of: dict[str, list[Incident]] = {}
     affected_of: dict[str, list[Incident]] = {}
     for inc in incidents:
@@ -51,13 +65,17 @@ def build_topology(db: Session, topo: Topology, s: Settings) -> TopologyResponse
             health, reason = ServiceHealth.DEGRADED, f"Depends on the suspected origin of {', '.join(i.id for i in affected_of[sid])}"
         elif worker.state == WorkerState.RUNNING:
             health, reason = ServiceHealth.HEALTHY, "No anomaly at the last successful poll"
+            if sid in stale_of:
+                ids = sorted(i.id for i in stale_of[sid])
+                shown = ", ".join(ids[-3:]) + (f" and {len(ids) - 3} older" if len(ids) > 3 else "")
+                reason = f"No alert for over {s.health_fresh_window_s // 60} min. Open incident(s) not yet closed: {shown}"
         else:
             health, reason = ServiceHealth.UNKNOWN, "No telemetry: the monitoring worker has not reported recently"
         nodes.append(ServiceNode(
             id=sid, label=d.label, kind=d.kind, language=d.language, health=health, health_reason=reason,
             is_suspected_origin=sid in origin_of, is_downstream_affected=sid in affected_of and sid not in origin_of,
             callers=sorted(topo.callers(sid)), callees=sorted(topo.callees(sid)),
-            active_incident_ids=sorted({i.id for i in origin_of.get(sid, []) + affected_of.get(sid, [])}),
+            active_incident_ids=sorted({i.id for i in origin_of.get(sid, []) + affected_of.get(sid, []) + stale_of.get(sid, [])}),
         ))
     # An edge is on the failure path when the callee is the origin/failing and the caller is affected.
     edges = [ServiceEdge(source=a, target=b, on_failure_path=(b in failure_nodes and a in failure_nodes))

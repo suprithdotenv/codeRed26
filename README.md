@@ -159,6 +159,10 @@ All settings are environment variables prefixed `TRACE_`, read from `.env` (git-
 | `TRACE_AUTO_COLLECT_EVIDENCE`, `TRACE_EVIDENCE_MIN_INTERVAL_S` | Collect evidence automatically when an incident opens or grows. | on, 45 s |
 | `TRACE_AUTO_RECOVERY_ENABLED` | Let quiet incidents start recovery verification on their own. | **`false`** |
 | `TRACE_AUTO_RECOVERY_QUIET_S`, `TRACE_RECOVERY_REQUIRED_CHECKS` | Quiet time before verification starts, and consecutive healthy checks needed. | 300 s, 5 |
+| `TRACE_API_TOKEN` | Require `Authorization: Bearer <token>` on every `/api/v1` route except `/health`. Set the same variable for the web server so its proxy adds it server-side. | unset (open, loopback demo only) |
+| `TRACE_RATE_LIMIT_PER_MIN` | Per-client limit on mutating requests. | 120 |
+| `TRACE_AUTO_RECOVERY_SINCE` | Only incidents first detected after this ISO time are handled by automatic recovery. | unset |
+| `TRACE_HEALTH_FRESH_WINDOW_S` | An open incident colours its services on the map only while it received an alert within this many seconds. | 300 |
 | `TRACE_TELEMETRY_FILE` | Optional telemetry source description file. | unset |
 
 ## How it works
@@ -211,7 +215,7 @@ Interactive docs at `/docs`. Main groups, all under `/api/v1`:
 | Command Center | System status, layered incident map, the active incident and its handling steps |
 | Incidents / incident detail | Summary, Evidence, Investigation and Response tabs |
 | Evidence | Every record with its evidence ID (copy button), source, type, service, time, content and collection status; search by text or ID; `?ev=EV-007` deep links; stale-evidence banner with an incremental refresh |
-| Services / service detail | Health, dependencies and current signals per service |
+| Services / service detail | Health, dependencies and current signals per service. Health follows incidents that are still receiving alerts, so a recovered service is not shown as failing just because its incident has not been closed |
 | Investigations, Monitoring | Cross-incident views and source health |
 | Admin | Fault injection, rollback and recovery verification |
 | Architecture, Evaluations, Settings | System description, measured results (shown only when they exist), configuration |
@@ -231,11 +235,13 @@ Writes go through a separate least-privilege proxy and service account (`infra/c
 * **Events collector RBAC** is a namespaced Role: `get/list/watch` on `events` in `default` only.
 * **No fabricated success.** Without an AI key an investigation is "unavailable" with no hypotheses.
 * **Secrets** live only in `.env`, which is git-ignored.
+* **Optional API authentication and rate limiting**, security headers, and no CORS (the browser only talks to the web server, which proxies `/api/v1`). Authentication is a single shared token, not per-user identity.
+* **Database** is SQLite in WAL mode with a busy timeout; `scripts/db_backup.sh` / `scripts/db_restore.sh` back up and restore it safely.
 
 ## Testing
 
 ```bash
-cd backend && .venv/bin/python -m pytest -q          # 197 tests; temp database, no live telemetry
+cd backend && .venv/bin/python -m pytest -q          # 208 tests; temp database, no live telemetry
 cd frontend && node_modules/.bin/tsc --noEmit        # TypeScript
 cd frontend && node_modules/.bin/eslint .            # lint
 cd frontend && npm run build                         # production build
@@ -251,10 +257,12 @@ Backend tests cover detection rules, incident grouping, evidence ID stability an
 * Prometheus keeps 2 h, Loki 6 h, and Jaeger is in memory only (capped at 4000 traces), so history is lost on restart.
 * Network-latency injection needs outbound internet once to install `tc` in a throw-away container. CPU "stress" is limit throttling, not a load generator.
 * A configuration failure shows up as a failed rollout and a not-ready pod, not as user-visible errors, because Kubernetes keeps the old pod serving.
-* Historical incidents from earlier experiments are still open; a stale-incident cleanup has not been run.
+* Historical incidents from earlier experiments are still open (a stale-incident cleanup has not been run). They no longer colour the service map once they stop receiving alerts.
+* Pod failure is detected from either a readiness failure or a pod younger than two minutes, because a replacement pod can become Ready between two 15 s scrapes.
 
 ## Documentation index
 
+* [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md): start/stop, configuration, backup and restore, rollback, Docker, demo vs production readiness
 * [`docs/verification/END_TO_END_INTEGRATION_REPORT.md`](docs/verification/END_TO_END_INTEGRATION_REPORT.md): integration audit, results, remaining issues
 * [`docs/verification/FRONTEND_REDESIGN.md`](docs/verification/FRONTEND_REDESIGN.md): UI redesign notes and screenshots
 * [`docs/ADMIN_CONTROL_CENTER.md`](docs/ADMIN_CONTROL_CENTER.md): fault injection guide

@@ -518,3 +518,25 @@ def test_incidents_before_the_cutoff_are_never_handled_automatically(client, fas
     finally:
         db.close()
     assert res["started"] == [new] and _state(client, old) == ("open", "not_started")
+
+
+# ----------------------------------------------------------------------------- service health reflects current signals
+def _health(client, sid):
+    n = next(x for x in client.get("/api/v1/topology").json()["nodes"] if x["id"] == sid)
+    return n["health"], n["health_reason"], n["active_incident_ids"]
+
+
+def test_a_service_with_a_fresh_incident_shows_failing_and_a_quiet_one_does_not(client):
+    from app.db.models import WorkerHeartbeat
+    iid = post(client, "paymentservice", "replicas_available")["incident_id"]
+    db = SessionLocal()
+    try:
+        db.add(WorkerHeartbeat(worker_id="w", last_poll_at=datetime.now(timezone.utc), last_success_at=datetime.now(timezone.utc), interval_seconds=30))
+        db.commit()
+    finally:
+        db.close()
+    assert _health(client, "paymentservice")[0] == "failing"
+    _touch(iid, datetime.now(timezone.utc) - timedelta(minutes=20))                     # no alert for 20 minutes
+    health, reason, ids = _health(client, "paymentservice")
+    assert health == "healthy" and iid in reason and ids == [iid]                       # honest reason; still linked to the incident
+    assert _health(client, "checkoutservice")[0] == "healthy"                           # callers are no longer 'degraded' by it either
