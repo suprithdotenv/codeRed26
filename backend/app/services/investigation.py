@@ -54,7 +54,18 @@ RULES
 7. Set "status" to "concluded" when the evidence suffices or no useful evidence remains, else "investigating".
 8. If you conclude with a likely fix, add "remediation": {"action","rationale","risks":[...],"expected_outcome","command"}. The command must be a
    single kubectl scale/rollout restart/rollout undo/set resources/set env on one deployment; it will be safety-checked and a human decides.
-Return JSON only: {"hypotheses":[...],"evidence_requests":[...],"remaining_uncertainties":[...],"status":"...","remediation":{...}|null}"""
+Return JSON only: {"hypotheses":[...],"evidence_requests":[...],"remaining_uncertainties":[...],"status":"...","remediation":{...}|null}
+
+EXACT OUTPUT SHAPE (use these key names exactly; no other keys):
+{"hypotheses":[{"rank":1,"cause":"<short root cause>","service":"<service id or null>","confidence":"low|medium|high",
+  "status":"supported|needs_more_evidence|weak|contradicted","supporting_evidence":["EV-001"],"contradicting_evidence":[],
+  "reasoning":"<short>","claims":[{"type":"fact|causal","text":"<the claim>","evidence_ids":["EV-001"],
+  "quote":"<verbatim text from a cited record, optional>","value":12.5,"unit":"%","at":"2026-01-01T00:00:00Z"}]}],
+ "evidence_requests":[],"remaining_uncertainties":["..."],"status":"concluded|investigating",
+ "remediation":{"action":"...","rationale":"...","risks":["..."],"expected_outcome":"...","command":"kubectl ..."} or null}
+"rank" is an integer starting at 1. "cause" is required. Each claim's statement goes in "text".
+Every hypothesis MUST list at least one id in "supporting_evidence" (the records its cause rests on), even if its claims cite them too.
+Copy quotes exactly as they appear in the record you received, including any [REDACTED_...] markers."""
 
 
 class Claim(BaseModel):
@@ -98,6 +109,30 @@ class ModelReply(BaseModel):
     remaining_uncertainties: list[str] = []
     status: str = "investigating"
     remediation: ModelRemediation | None = None
+
+
+def _inline_refs(schema: dict) -> dict:
+    """Pydantic emits $defs/$ref; Gemini gets a self-contained schema."""
+    defs = schema.pop("$defs", {})
+
+    def walk(node):
+        if isinstance(node, dict):
+            if "$ref" in node:
+                return walk(dict(defs[node["$ref"].split("/")[-1]]))
+            return {k: walk(v) for k, v in node.items() if k != "title"}
+        if isinstance(node, list):
+            return [walk(x) for x in node]
+        return node
+    return walk(schema)
+
+
+# Sent to Gemini as responseJsonSchema. Without it (and the exact shape in the prompt) live replies used their own keys
+# ("id", "statement", "fact") and failed ModelReply validation 8/8 times. Stricter than ModelReply on purpose:
+# a hypothesis must name its service and cite at least one supporting record, or it cannot be verified.
+REPLY_SCHEMA = _inline_refs(ModelReply.model_json_schema())
+_H = REPLY_SCHEMA["properties"]["hypotheses"]["items"]
+_H["required"] = ["rank", "cause", "service", "supporting_evidence", "claims"]
+_H["properties"]["supporting_evidence"]["minItems"] = 1
 
 
 # ----------------------------------------------------------------------------- request validation (PDF §11.3)
@@ -210,7 +245,8 @@ def investigate(db: Session, s: Settings, inc: Incident, topo: Topology, *, tran
             row.status, row.error, ended = "budget_exhausted", f"token budget {s.token_budget} exhausted before round {i}", "token_budget"
             break
         try:
-            res = G.generate_json(s, SYSTEM_PROMPT, pkg, transport=transport, sleep=sleep)
+            res = G.generate_json(s, SYSTEM_PROMPT, pkg, transport=transport, sleep=sleep,
+                                  response_schema=REPLY_SCHEMA if s.gemini_structured_output else None)
         except G.GeminiUnavailable as e:
             row.status, row.error, row.retries, row.http_statuses = "ai_unavailable", f"AI investigation unavailable: {e}", e.retries, e.statuses
             ended = "ai_unavailable"

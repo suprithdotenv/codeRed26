@@ -72,6 +72,7 @@ class Settings(BaseSettings):
     gemini_price_out_per_m: float | None = None
     gemini_timeout_s: float = 60.0
     gemini_max_retries: int = 3
+    gemini_structured_output: bool = True  # send ModelReply's JSON Schema (responseJsonSchema); turn off if a model returns HTTP 400
     max_evidence_per_round: int = 60
     max_evidence_chars: int = 600
     max_prompt_chars: int = 40000

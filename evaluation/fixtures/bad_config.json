@@ -1,0 +1,176 @@
+{
+  "name": "bad_config",
+  "description": "checkoutservice rolled out with a typo in PAYMENT_SERVICE_ADDR; payment itself is healthy but receives no traffic. Decoy: payment throughput drops to 0.",
+  "ground_truth": {
+    "service": "checkoutservice",
+    "keywords_any": [
+      "config",
+      "address",
+      "addr",
+      "dns",
+      "no such host",
+      "env",
+      "rollout",
+      "deploy",
+      "revision"
+    ],
+    "wrong_services": [
+      "paymentservice"
+    ]
+  },
+  "incident": {
+    "id": "FX-CFG",
+    "service": "checkoutservice",
+    "severity": "critical",
+    "environment": "kind/trace",
+    "detected_at": "2026-12-07T11:03:00Z"
+  },
+  "window": {
+    "start": "2026-12-07T10:50:00Z",
+    "end": "2026-12-07T11:08:00Z"
+  },
+  "anomalies": [
+    {
+      "service": "checkoutservice",
+      "metric": "error_rate",
+      "current_value": 100.0,
+      "baseline": 0.2,
+      "unit": "%",
+      "trigger": "critical_rule",
+      "rule": "error_rate > 5%",
+      "at": "2026-12-07T11:03:00Z"
+    },
+    {
+      "service": "paymentservice",
+      "metric": "throughput",
+      "current_value": 0.0,
+      "baseline": 2.1,
+      "unit": "req/s",
+      "trigger": "statistical",
+      "rule": null,
+      "at": "2026-12-07T11:04:00Z"
+    }
+  ],
+  "related_services": [
+    "checkoutservice",
+    "paymentservice",
+    "frontend",
+    "emailservice"
+  ],
+  "evidence": [
+    {
+      "id": "EV-001",
+      "source": "kubernetes",
+      "kind": "k8s_rollout",
+      "service": "checkoutservice",
+      "timestamp": "2026-12-07T11:01:40Z",
+      "content": "Rollout: Deployment checkoutservice created ReplicaSet checkoutservice-5f9c (revision 9, image checkoutservice:v0.10.1) at 2026-12-07T11:01:40Z; desired replicas 1, available 1",
+      "value": null,
+      "unit": null,
+      "metric": null,
+      "trace_id": null,
+      "meta": {
+        "revision": 9,
+        "rollout_in_window": true
+      }
+    },
+    {
+      "id": "EV-002",
+      "source": "loki",
+      "kind": "log",
+      "service": "checkoutservice",
+      "timestamp": "2026-12-07T11:02:05Z",
+      "content": "level=error msg=\"failed to charge card\" error=\"dial tcp: lookup paymentservce on 10.96.0.10:53: no such host\"",
+      "value": null,
+      "unit": null,
+      "metric": null,
+      "trace_id": null,
+      "meta": {}
+    },
+    {
+      "id": "EV-003",
+      "source": "prometheus",
+      "kind": "metric",
+      "service": "checkoutservice",
+      "timestamp": "2026-12-07T11:03:00Z",
+      "content": "error_rate for checkoutservice = 100% (baseline 0.2%)",
+      "value": 100.0,
+      "unit": "%",
+      "metric": "error_rate",
+      "trace_id": null,
+      "meta": {}
+    },
+    {
+      "id": "EV-004",
+      "source": "prometheus",
+      "kind": "metric",
+      "service": "paymentservice",
+      "timestamp": "2026-12-07T11:04:00Z",
+      "content": "throughput for paymentservice = 0 req/s (baseline 2.1 req/s)",
+      "value": 0.0,
+      "unit": "req/s",
+      "metric": "throughput",
+      "trace_id": null,
+      "meta": {}
+    },
+    {
+      "id": "EV-005",
+      "source": "prometheus",
+      "kind": "metric",
+      "service": "paymentservice",
+      "timestamp": "2026-12-07T11:04:00Z",
+      "content": "error_rate for paymentservice = 0% (baseline 0.3%)",
+      "value": 0.0,
+      "unit": "%",
+      "metric": "error_rate",
+      "trace_id": null,
+      "meta": {}
+    },
+    {
+      "id": "EV-006",
+      "source": "kubernetes",
+      "kind": "k8s_state",
+      "service": "paymentservice",
+      "timestamp": "2026-12-07T11:04:10Z",
+      "content": "Deployment paymentservice: desired 1, available 1, restartCount 0, Ready",
+      "value": null,
+      "unit": null,
+      "metric": null,
+      "trace_id": null,
+      "meta": {}
+    },
+    {
+      "id": "EV-007",
+      "source": "jaeger",
+      "kind": "trace",
+      "service": "checkoutservice",
+      "timestamp": "2026-12-07T11:02:30Z",
+      "content": "PlaceOrder span ERROR after 4ms; no child span to PaymentService (connection never established)",
+      "value": 4,
+      "unit": "ms",
+      "metric": null,
+      "trace_id": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+      "meta": {}
+    },
+    {
+      "id": "EV-008",
+      "source": "kubernetes",
+      "kind": "k8s_event",
+      "service": "checkoutservice",
+      "timestamp": "2026-12-07T11:01:41Z",
+      "content": "Deployment checkoutservice: Scaled up replica set checkoutservice-5f9c to 1 (env PAYMENT_SERVICE_ADDR updated)",
+      "value": null,
+      "unit": null,
+      "metric": null,
+      "trace_id": null,
+      "meta": {}
+    }
+  ],
+  "evidence_quality": {
+    "prometheus": "OK",
+    "loki": "OK",
+    "jaeger": "OK",
+    "kubernetes": "OK"
+  },
+  "evidence_gaps": []
+}

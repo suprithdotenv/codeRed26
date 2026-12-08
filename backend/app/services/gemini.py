@@ -58,7 +58,7 @@ def _scrub(s: Settings, text: str) -> str:
 
 
 def generate_json(s: Settings, system: str, payload: dict, *, transport: httpx.BaseTransport | None = None,
-                  sleep=time.sleep) -> GeminiResult:
+                  sleep=time.sleep, response_schema: dict | None = None) -> GeminiResult:
     ok, why = available(s)
     if not ok:
         raise GeminiUnavailable(why)
@@ -68,6 +68,8 @@ def generate_json(s: Settings, system: str, payload: dict, *, transport: httpx.B
         "contents": [{"role": "user", "parts": [{"text": json.dumps(payload, default=str)}]}],
         "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2},
     }
+    if response_schema is not None:  # Gemini structured output: the reply must match this JSON Schema
+        body["generationConfig"]["responseJsonSchema"] = response_schema
     url = f"{BASE}/models/{s.gemini_model}:generateContent"
     headers = {"x-goog-api-key": s.gemini_api_key, "content-type": "application/json"}
     statuses: list[int] = []
@@ -90,7 +92,10 @@ def generate_json(s: Settings, system: str, payload: dict, *, transport: httpx.B
                     raise GeminiUnavailable(f"Gemini returned no candidate (finish: {data.get('promptFeedback') or data.get('candidates')})",
                                             attempt, statuses) from None
                 u = data.get("usageMetadata", {})
-                return GeminiResult(text, u.get("promptTokenCount"), u.get("candidatesTokenCount"), attempt, statuses,
+                # thinking models bill their reasoning ("thoughtsTokenCount") as output; count it, or cost and the
+                # token budget are under-reported (measured: 172 counted vs 646 billed on gemini-3.5-flash)
+                out_tok = None if u.get("candidatesTokenCount") is None else u["candidatesTokenCount"] + (u.get("thoughtsTokenCount") or 0)
+                return GeminiResult(text, u.get("promptTokenCount"), out_tok, attempt, statuses,
                                     int((time.perf_counter() - started) * 1000))
             if r is not None:
                 last = f"HTTP {r.status_code}: {_scrub(s, r.text)[:200]}"
