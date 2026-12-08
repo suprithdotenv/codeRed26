@@ -64,3 +64,13 @@ def test_security_headers_and_no_cors(client, monkeypatch):
 
 def test_the_token_is_never_logged_or_shown_in_settings_repr():
     assert "s3cret" not in repr(Settings(_env_file=None, api_token="s3cret-token"))
+
+
+def test_sqlite_is_configured_for_concurrent_writers():
+    from sqlalchemy import text
+
+    from app.db.session import engine
+    with engine.connect() as c:
+        assert c.execute(text("PRAGMA journal_mode")).scalar() == "wal"
+        assert int(c.execute(text("PRAGMA busy_timeout")).scalar()) >= 10000
+        assert int(c.execute(text("PRAGMA foreign_keys")).scalar()) == 1

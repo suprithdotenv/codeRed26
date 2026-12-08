@@ -6,6 +6,8 @@ Run:  cd backend && .venv/bin/python -m app.worker           (needs the API on T
       .venv/bin/python -m app.worker --once                    (single poll, prints the signals; no events posted with --dry)"""
 import argparse
 import logging
+import signal
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -106,8 +108,11 @@ def main() -> None:
     s = get_settings()
     configure_logging(s.log_level)
     log.info("monitoring worker starting", extra={"ctx": {"interval_s": s.poll_interval_s, "api": s.trace_api_url}})
+    stop = threading.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):   # finish the current poll, then exit; never die mid-request
+        signal.signal(sig, lambda *_: stop.set())
     with httpx.Client(timeout=15, headers={"Authorization": f"Bearer {s.api_token}"} if s.api_token else {}) as client:
-        while True:
+        while not stop.is_set():
             started = time.monotonic()
             try:
                 res = poll_once(s, client, dry=args.dry)
@@ -122,7 +127,8 @@ def main() -> None:
                         pass
             if args.once:
                 return
-            time.sleep(max(1.0, s.poll_interval_s - (time.monotonic() - started)))
+            stop.wait(max(1.0, s.poll_interval_s - (time.monotonic() - started)))
+    log.info("monitoring worker stopped cleanly")
 
 
 if __name__ == "__main__":
