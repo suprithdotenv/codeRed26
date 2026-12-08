@@ -4,7 +4,7 @@ or the repository-root .env file. Nothing secret has a default."""
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field, field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -35,7 +35,8 @@ class Settings(BaseSettings):
     # API hardening (see app/core/security.py). Token empty = no authentication (local use); rate limit 0 = off.
     api_token: str | None = Field(default=None, repr=False)
     rate_limit_per_min: int = 120
-    trace_api_url: str = "http://127.0.0.1:8000"  # where the worker posts anomaly events
+    # where the worker posts anomaly events. Env: TRACE_API_URL (the old, doubled TRACE_TRACE_API_URL still works)
+    trace_api_url: str = Field("http://127.0.0.1:8000", validation_alias=AliasChoices("TRACE_API_URL", "TRACE_TRACE_API_URL", "trace_api_url"))
     source_probe_timeout_s: float = 2.0
 
     # Monitoring worker contract (PDF §5).
