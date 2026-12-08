@@ -3,6 +3,23 @@
 This describes how to start, stop, back up, restore and roll back TRACE. It covers the **local demo deployment** (kind cluster,
 processes on one machine) that has been verified, and notes what is **not** covered for a production deployment.
 
+## 0. First-time setup (followed in a clean clone and verified)
+
+Prerequisites: Docker, `kind`, `kubectl`, Python 3.11+ (verified with 3.14), Node 20+ (npm), a kind cluster named `trace` with Online Boutique running, about 8 GB of free RAM.
+
+```bash
+git clone https://github.com/suprithdotenv/codeRed26.git TRACE && cd TRACE
+kubectl apply -f infra/observability/00-namespace.yaml                  # then 10 to 70, in numeric order (infra/README.md)
+(cd backend  && python3 -m venv .venv && .venv/bin/pip install -e '.[dev]')
+(cd frontend && npm ci && npm run build)
+cp .env.example .env                                                    # URLs already point at the read-only proxy; add TRACE_API_TOKEN if wanted
+infra/run-proxy.sh                                                      # keep running: Prometheus, Loki, Jaeger and the Kubernetes API are reached through it
+```
+
+Then start the API, worker and UI as in section 1. Verified end to end from a fresh clone: install, build, API health, telemetry health `OK` for all seven
+sources, worker polling, UI routes and `/api/v1` proxying with a token (401 without it, 200 with it, token absent from the browser bundle). To run a second
+copy on other ports set `TRACE_API_URL` (worker), `BACKEND_URL` (UI) and start uvicorn with `--port`; it gets its own `backend/trace.db`.
+
 ## 1. Components and ports
 
 | Component | Port | Start command (run from the repo root) | Log |
@@ -38,6 +55,7 @@ Copy `.env.example` to `.env` (git-ignored). Important settings:
 |---|---|
 | `TRACE_API_TOKEN` | If set, every `/api/v1` route except `/health` requires `Authorization: Bearer <token>`. The worker sends it automatically. Set the **same** variable in the environment of the Next.js server: `src/proxy.ts` then adds it server-side, so the browser never sees it. Empty means no authentication, which is acceptable only on a loopback-only demo machine. |
 | `TRACE_RATE_LIMIT_PER_MIN` | Per-client limit on mutating requests (default 120, 0 = off). |
+| `TRACE_API_URL` | Where the worker posts anomalies (default `http://127.0.0.1:8000`). |
 | `TRACE_CHAOS_ENABLED` | `true` only on machines where fault injection is wanted. |
 | `TRACE_AUTO_RECOVERY_ENABLED` | Automatic recovery lifecycle. Pair with `TRACE_AUTO_RECOVERY_SINCE=<ISO time>` so incidents that existed before enabling are never touched. |
 | `TRACE_GROUPING_WINDOW_S` | How long after its newest new alert an incident can absorb a directly related alert (default 180). |
@@ -67,8 +85,10 @@ Schedule `scripts/db_backup.sh` (for example hourly with cron) for any deploymen
 
 Manifests are in `infra/observability/` and are applied in numeric order (`infra/README.md` has the resource budget and the original-manifest backup).
 
-* **Jaeger** keeps traces **in memory**: 2000 traces, 640Mi limit, `GOMEMLIMIT=450MiB`. All traces are lost whenever the pod restarts. A disk-backed
-  alternative (Badger on an `emptyDir`) is documented in `docs/telemetry/` and survives container restarts but not pod deletion.
+* **Jaeger** keeps traces **in memory**: 2000 traces, 640Mi limit, `GOMEMLIMIT=450MiB`. All traces are lost whenever the pod restarts. An optional disk-backed
+  replacement, `infra/observability/optional-10-jaeger-persistent.yaml` (Badger on a PersistentVolumeClaim, 2 h TTL), was verified on an isolated instance: traces
+  stay searchable after the pod is deleted and new ones are ingested. It has **not** been soaked under real fault load, so it is not the default.
+  Apply it instead of `10-jaeger.yaml` (the Deployment uses `Recreate`; a PVC needs a StorageClass, kind provides `standard`).
 * **Prometheus** keeps 2 h, **Loki** 6 h. Kubernetes events are copied into Loki so they outlive the API server's ~1 h.
 * The events collector (`70-otel-k8s-events.yaml`) has a namespaced Role limited to `get/list/watch` on events in `default`.
 
