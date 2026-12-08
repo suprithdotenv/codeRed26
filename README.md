@@ -162,7 +162,7 @@ All settings are environment variables prefixed `TRACE_`, read from `.env` (git-
 | `TRACE_API_TOKEN` | Require `Authorization: Bearer <token>` on every `/api/v1` route except `/health`. Set the same variable for the web server so its proxy adds it server-side. | unset (open, loopback demo only) |
 | `TRACE_RATE_LIMIT_PER_MIN` | Per-client limit on mutating requests. | 120 |
 | `TRACE_AUTO_RECOVERY_SINCE` | Only incidents first detected after this ISO time are handled by automatic recovery. | unset |
-| `TRACE_HEALTH_FRESH_WINDOW_S` | An open incident colours its services on the map only while it received an alert within this many seconds. | 300 |
+| `TRACE_HEALTH_FRESH_WINDOW_S` | An open incident colours its services on the map only while it received an alert within this many seconds. | 150 |
 | `TRACE_TELEMETRY_FILE` | Optional telemetry source description file. | unset |
 
 ## How it works

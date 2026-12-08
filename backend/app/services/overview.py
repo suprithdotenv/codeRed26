@@ -68,7 +68,7 @@ def build_topology(db: Session, topo: Topology, s: Settings) -> TopologyResponse
             if sid in stale_of:
                 ids = sorted(i.id for i in stale_of[sid])
                 shown = ", ".join(ids[-3:]) + (f" and {len(ids) - 3} older" if len(ids) > 3 else "")
-                reason = f"No alert for over {s.health_fresh_window_s // 60} min. Open incident(s) not yet closed: {shown}"
+                reason = f"No alert for over {s.health_fresh_window_s // 60} min {s.health_fresh_window_s % 60} s. Open incident(s) not yet closed: {shown}"
         else:
             health, reason = ServiceHealth.UNKNOWN, "No telemetry: the monitoring worker has not reported recently"
         nodes.append(ServiceNode(

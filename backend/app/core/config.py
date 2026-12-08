@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     # last grouping_window_s, (b) the incident is younger than grouping_max_age_s and (c) the alerting service is a direct
     # caller/callee of (or the same as) one of the incident's services. The same alert re-firing always refreshes its own incident.
     # An open incident colours its services on the map only while it is still receiving alerts (seconds since its last alert).
-    health_fresh_window_s: int = 300
+    health_fresh_window_s: int = 150
     grouping_window_s: int = 180
     grouping_max_age_s: int = 1800
 
