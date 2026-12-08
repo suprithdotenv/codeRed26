@@ -24,6 +24,10 @@ CONFIRM_CHECKS = 3           # PDF §5.6 (~90 s at 30 s)
 FAST_CONFIRM_CHECKS = 2
 FAST_Z = 20.0
 FAST_RATIO = 5.0
+# Absolute floor for STATISTICAL alerts on upward metrics: a shift is only worth an incident if the value itself is worth worrying about.
+# Memory at 41% -> 50% of its limit is a large robust-z on a very quiet series but no OOM risk (and it recurs after every pod
+# replacement while a new pod warms up). Real memory problems are caught by the >=95% rule and the crash-loop rule.
+STATISTICAL_MIN_VALUE = {"memory_pct": 70.0}
 MIN_BASELINE_POINTS = 20     # fewer points than this => "learning", never an alert
 MIN_RPS_FOR_STATISTICAL = 0.2  # statistical alerts on rate-based metrics need real traffic (PDF §5.6)
 NEAR_ZERO_RPS = 0.01
@@ -138,7 +142,8 @@ def evaluate_metric(m: MetricDef, history: list[float], rps: float | None) -> Si
     lo, hi = b.band
     fast = (m.direction == "up" and consecutive >= FAST_CONFIRM_CHECKS
             and all(z >= FAST_Z and x >= FAST_RATIO * max(b.median, m.scale_floor) for z, x in zip(zs[-FAST_CONFIRM_CHECKS:], recent[-FAST_CONFIRM_CHECKS:])))
-    fire = (consecutive >= CONFIRM_CHECKS or fast) and confirmed and traffic_ok
+    worth_alerting = history[-1] >= STATISTICAL_MIN_VALUE.get(m.name, float("-inf"))
+    fire = (consecutive >= CONFIRM_CHECKS or fast) and confirmed and traffic_ok and worth_alerting
     if m.rate_based and rps is None:
         traffic_ok = None  # unknown traffic: do not alert statistically (see worker)
         fire = False
@@ -151,6 +156,8 @@ def evaluate_metric(m: MetricDef, history: list[float], rps: float | None) -> Si
             why.append(f"only {consecutive}/{CONFIRM_CHECKS} consecutive abnormal checks")
         if not confirmed:
             why.append("EWMA does not confirm a sustained trend")
+        if not worth_alerting:
+            why.append(f"value {history[-1]:.1f} is below the {STATISTICAL_MIN_VALUE[m.name]:.0f} minimum for a statistical {m.name} alert")
         if traffic_ok is False:
             why.append(f"traffic {rps:.2f} req/s below the {MIN_RPS_FOR_STATISTICAL} req/s gate")
         sig.detail = "suspect, not alerting: " + "; ".join(why)
