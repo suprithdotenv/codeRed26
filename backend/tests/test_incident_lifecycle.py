@@ -467,6 +467,36 @@ def test_an_alert_firing_again_cancels_automatic_verification(client, fast):
     assert _sweep()["started"] == []                            # it was just updated, so it is not quiet again yet
 
 
+def test_refire_on_the_last_check_discards_the_streak_and_needs_five_new_healthy_checks(client, fast):
+    """Observed live on INC-053 (4 of 5 healthy checks, then a new fault): the incident must stay open and the next
+    verification must count five fresh checks, not one."""
+    iid = _quiet_incident(client)
+    while len(client.get(f"/api/v1/incidents/{iid}/recovery").json()["history"]) < 4:
+        _sweep()
+    assert _state(client, iid) == ("open", "monitoring")
+    assert post(client, "paymentservice", at=datetime.now(timezone.utc))["action"] == "deduplicated"
+    assert _state(client, iid) == ("open", "not_started")                       # cancelled one check before resolving
+    for _ in range(6):
+        _sweep()
+    assert _state(client, iid) == ("open", "not_started")                       # quiet period has not elapsed again
+    db = SessionLocal()
+    try:
+        db.get(Incident, iid).last_updated_at = datetime.now(timezone.utc) - timedelta(minutes=10)
+        db.commit()
+    finally:
+        db.close()
+    before = len(client.get(f"/api/v1/incidents/{iid}/recovery").json()["history"])
+    for n in range(1, 8):
+        _sweep()
+        state = _state(client, iid)
+        if state[0] == "resolved":
+            break
+    v = client.get(f"/api/v1/incidents/{iid}/recovery").json()
+    assert state == ("resolved", "recovered")
+    assert len(v["history"]) - before == 5 and v["history"][-1]["consecutive_healthy"] == 5   # five NEW checks, none reused
+    assert [e["event"] for e in v["events"]] == ["auto_started", "auto_reopened", "auto_started"]
+
+
 def test_engineer_started_verification_keeps_its_own_rules(client, fast):
     iid = post(client, "paymentservice")["incident_id"]
     assert client.post(f"/api/v1/incidents/{iid}/recovery/start").status_code == 200
