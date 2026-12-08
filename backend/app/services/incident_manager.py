@@ -75,14 +75,21 @@ def _find_group_target(db: Session, topo: Topology, ev: AnomalyEvent) -> Inciden
     for inc in candidates:
         if any(a.fingerprint == fp for a in inc.alerts):
             return inc
+    eligible = []
     for inc in candidates:
         newest_alert = max((a.detected_at for a in inc.alerts), default=inc.first_detected_at)
-        if newest_alert < cutoff or ev.detected_at - inc.first_detected_at > max_age:
-            continue
-        members = {inc.service, *inc.related_services}
-        neighbours = topo.callees(ev.service) | topo.callers(ev.service)
-        if ev.service in members or members & neighbours:
-            return inc
+        if newest_alert >= cutoff and ev.detected_at - inc.first_detected_at <= max_age:
+            eligible.append((newest_alert, inc))
+    # A service that already belongs to an incident (its origin or a service it already involves) always wins over a mere
+    # neighbour match. Without this, a shared caller such as `frontend` could pull a second, independent incident's own
+    # origin alert into the first incident (measured: cartservice's alert joined an adservice incident because frontend had).
+    own = [(t, inc) for t, inc in eligible if ev.service in {inc.service, *inc.related_services}]
+    if own:
+        return max(own, key=lambda x: (x[0], x[1].first_detected_at))[1]
+    neighbours = topo.callees(ev.service) | topo.callers(ev.service)
+    near = [(t, inc) for t, inc in eligible if {inc.service, *inc.related_services} & neighbours]
+    if near:   # a symptom alert fitting several incidents joins the one that has been alerting most recently
+        return max(near, key=lambda x: (x[0], x[1].first_detected_at))[1]
     return None
 
 

@@ -540,3 +540,17 @@ def test_a_service_with_a_fresh_incident_shows_failing_and_a_quiet_one_does_not(
     health, reason, ids = _health(client, "paymentservice")
     assert health == "healthy" and iid in reason and ids == [iid]                       # honest reason; still linked to the incident
     assert _health(client, "checkoutservice")[0] == "healthy"                           # callers are no longer 'degraded' by it either
+
+
+def test_a_services_own_incident_wins_over_a_neighbour_match(client):
+    """Measured: adservice and cartservice failed one minute apart. frontend (caller of both) joined the adservice incident, which made
+    cartservice 'related' to it, so the next cartservice alert joined it instead of its own incident."""
+    ad = post(client, "adservice", "replicas_available", at=NOW)["incident_id"]
+    cart = post(client, "cartservice", "replicas_available", at=NOW + timedelta(seconds=30))
+    assert cart["action"] == "created" and cart["incident_id"] != ad          # not a neighbour of adservice: independent fault
+    fe = post(client, "frontend", "error_rate", at=NOW + timedelta(seconds=60))   # ambiguous symptom: caller of both
+    assert fe["action"] == "joined" and fe["incident_id"] == cart["incident_id"]  # most recently alerting incident
+    again = post(client, "cartservice", "pods_unready", at=NOW + timedelta(seconds=90))
+    assert again["incident_id"] == cart["incident_id"]                        # its own incident, never the adservice one
+    incs = {i["id"]: i for i in client.get("/api/v1/incidents").json()["items"]}
+    assert ad in incs and "cartservice" not in client.get(f"/api/v1/incidents/{ad}").json()["related_services"]
