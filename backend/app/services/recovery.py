@@ -116,6 +116,17 @@ def reopen_if_monitored_automatically(db: Session, inc: Incident) -> bool:
     return False
 
 
+def _in_scope(inc: Incident, s: Settings) -> bool:
+    """Incidents that existed before the configured cutoff are never handled automatically."""
+    since = s.auto_recovery_since
+    if since is None:
+        return True
+    if since.tzinfo is None:
+        since = since.replace(tzinfo=timezone.utc)
+    first = inc.first_detected_at if inc.first_detected_at.tzinfo else inc.first_detected_at.replace(tzinfo=timezone.utc)
+    return first >= since
+
+
 def _quiet_s(inc: Incident, now: datetime) -> float:
     return (now - inc.last_updated_at).total_seconds()
 
@@ -136,7 +147,9 @@ def lifecycle_preview(db: Session, s: Settings, now: datetime | None = None) -> 
         quiet = _quiet_s(inc, now)
         row = {"incident_id": inc.id, "title": inc.title, "service": inc.service, "status": inc.status, "recovery_status": inc.recovery_status,
                "quiet_for_s": int(quiet), "severity": inc.severity}
-        if inc.status != IncidentStatus.OPEN.value:
+        if not _in_scope(inc, s):
+            row.update(action="out_of_scope", reason=f"first detected before TRACE_AUTO_RECOVERY_SINCE ({s.auto_recovery_since.isoformat()})")
+        elif inc.status != IncidentStatus.OPEN.value:
             row.update(action="never_auto_resolved", reason=f"status is {inc.status}")
         elif inc.recovery_status == "monitoring":
             row.update(action="already_monitoring", reason="recovery verification is already running")
@@ -169,7 +182,7 @@ def auto_sweep(db: Session, s: Settings, max_checks: int = 4) -> dict:
     if s.auto_recovery_enabled:
         for inc in watched:
             if inc.status == IncidentStatus.OPEN.value and inc.recovery_status == "not_started" and inc.alerts \
-                    and _quiet_s(inc, now) >= s.auto_recovery_quiet_s:
+                    and _in_scope(inc, s) and _quiet_s(inc, now) >= s.auto_recovery_quiet_s:
                 inc.recovery_status = "monitoring"
                 _mark(db, inc, AUTO_STARTED, f"no alert for {int(_quiet_s(inc, now))} s")
                 res["started"].append(inc.id)

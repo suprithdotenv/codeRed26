@@ -58,8 +58,9 @@ def _find_group_target(db: Session, topo: Topology, ev: AnomalyEvent) -> Inciden
 
     1. The same alert (service + metric) already open in a recently active incident: it is the same problem continuing,
        whatever the incident's age, so it refreshes that incident instead of opening a duplicate.
-    2. A different alert joins only a young incident that was active recently and whose services directly neighbour the
-       alerting service. Transitive "related" is deliberately not used: with `frontend` calling almost everything it made
+    2. A different alert joins only a young incident that gained a NEW alert recently (re-observations of an old alert keep
+       the incident open but do not count, otherwise a lingering alert would let it absorb every later fault) and whose
+       services directly neighbour the alerting service. Transitive "related" is deliberately not used: with `frontend` calling almost everything it made
        every service related to every incident and merged unrelated faults into one long-lived incident."""
     cfg = get_settings()
     window = timedelta(seconds=cfg.grouping_window_s)
@@ -75,7 +76,8 @@ def _find_group_target(db: Session, topo: Topology, ev: AnomalyEvent) -> Inciden
         if any(a.fingerprint == fp for a in inc.alerts):
             return inc
     for inc in candidates:
-        if inc.last_updated_at < cutoff or ev.detected_at - inc.first_detected_at > max_age:
+        newest_alert = max((a.detected_at for a in inc.alerts), default=inc.first_detected_at)
+        if newest_alert < cutoff or ev.detected_at - inc.first_detected_at > max_age:
             continue
         members = {inc.service, *inc.related_services}
         neighbours = topo.callees(ev.service) | topo.callers(ev.service)

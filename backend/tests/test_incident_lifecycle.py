@@ -65,6 +65,39 @@ def test_old_incident_refreshes_its_own_alert_but_absorbs_nothing_new(client):
     assert other["action"] == "created" and other["incident_id"] != old["incident_id"]
 
 
+def _touch(iid, when):
+    from app.db.models import Incident
+    from app.db.session import SessionLocal
+    db = SessionLocal()
+    try:
+        db.get(Incident, iid).last_updated_at = when
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_a_lingering_alert_does_not_keep_an_incident_open_to_new_neighbouring_faults(client):
+    """The measured failure: cpu_stress on frontend left a latency alert that kept being re-observed, so a memory fault on its
+    direct neighbour currencyservice ~5 minutes later was absorbed into the same incident."""
+    first = post(client, "frontend", "latency_p95", at=NOW)
+    for k in range(1, 12):                                                          # re-observed every 30 s for 5.5 minutes
+        _touch(first["incident_id"], NOW + timedelta(seconds=30 * (k - 1)))         # the clock that real polling would have advanced
+        assert post(client, "frontend", "latency_p95", at=NOW + timedelta(seconds=30 * k))["action"] == "deduplicated"
+    _touch(first["incident_id"], NOW + timedelta(seconds=330))
+    later = post(client, "currencyservice", "restarts_5m", at=NOW + timedelta(seconds=340))   # direct callee, but a new fault
+    assert later["action"] == "created" and later["incident_id"] != first["incident_id"]
+
+
+def test_a_real_cascade_still_joins_while_the_origin_alert_is_fresh(client):
+    first = post(client, "currencyservice", "restarts_5m", at=NOW)
+    for k in range(1, 4):
+        _touch(first["incident_id"], NOW + timedelta(seconds=30 * (k - 1)))
+        post(client, "currencyservice", "restarts_5m", at=NOW + timedelta(seconds=30 * k))
+    _touch(first["incident_id"], NOW + timedelta(seconds=90))
+    sym = post(client, "frontend", "error_rate", at=NOW + timedelta(seconds=100))   # inside 180 s of the newest NEW alert
+    assert sym["action"] == "joined" and sym["incident_id"] == first["incident_id"]
+
+
 def test_a_continuing_alert_never_opens_a_duplicate_incident(client):
     first = post(client, "paymentservice")
     for k in range(1, 6):
@@ -170,13 +203,16 @@ def test_next_evidence_id_follows_the_highest_issued_not_the_row_count(client):
 def test_refresh_covers_every_affected_service_and_reaches_the_newest_alert(client, world):
     t0 = NOW - timedelta(minutes=20)
     iid = post(client, "paymentservice", at=t0)["incident_id"]
-    assert post(client, "checkoutservice", "latency_p95", at=NOW - timedelta(seconds=90))["incident_id"] == iid
-    for svc in ("paymentservice", "checkoutservice"):
+    _touch(iid, t0)
+    assert post(client, "checkoutservice", "latency_p95", at=t0 + timedelta(seconds=150))["incident_id"] == iid   # caller of payment
+    _touch(iid, t0 + timedelta(seconds=150))
+    assert post(client, "frontend", "latency_p95", at=t0 + timedelta(seconds=300))["incident_id"] == iid          # caller of checkout
+    for svc in ("paymentservice", "checkoutservice", "frontend"):
         world.draft("loki", svc, f"{svc}@1", f"{svc} error line")
         world.draft("kubernetes", svc, f"{svc}-k8s", f"{svc} pod event")
     client.post(f"/api/v1/incidents/{iid}/evidence/refresh")
     ev = _evidence(client, iid)["evidence"]
-    assert {e["service"] for e in ev} == {"paymentservice", "checkoutservice"}
+    assert {e["service"] for e in ev} == {"paymentservice", "checkoutservice", "frontend"}
     db = SessionLocal()
     try:
         inc = db.get(Incident, iid)
@@ -464,3 +500,21 @@ def test_sweep_endpoint_is_what_the_worker_calls(client, fast):
     res = client.post("/api/v1/incidents/lifecycle/sweep")
     assert res.status_code == 200 and set(res.json()) == {"started", "checked", "resolved", "paused"}
     assert _state(client, iid) == ("open", "not_started")
+
+
+def test_incidents_before_the_cutoff_are_never_handled_automatically(client, fast):
+    old = _quiet_incident(client, minutes=60)
+    new = post(client, "adservice", "latency_p95")["incident_id"]
+    db = SessionLocal()
+    try:
+        inc = db.get(Incident, new)
+        inc.last_updated_at = datetime.now(timezone.utc) - timedelta(minutes=10)
+        db.get(Incident, old).first_detected_at = datetime.now(timezone.utc) - timedelta(hours=2)
+        db.commit()
+        s = auto_settings(auto_recovery_since=datetime.now(timezone.utc) - timedelta(minutes=30))
+        prev = {r["incident_id"]: r["action"] for r in rec.lifecycle_preview(db, s)}
+        assert prev[old] == "out_of_scope" and prev[new] == "would_start_and_could_resolve"
+        res = rec.auto_sweep(db, s)
+    finally:
+        db.close()
+    assert res["started"] == [new] and _state(client, old) == ("open", "not_started")

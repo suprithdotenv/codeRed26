@@ -1,3 +1,4 @@
+from datetime import datetime
 """Centralised configuration. Every value is overridable via TRACE_* environment variables
 or the repository-root .env file. Nothing secret has a default."""
 from functools import lru_cache
@@ -31,6 +32,9 @@ class Settings(BaseSettings):
     chaos_enabled: bool = False
     chaos_k8s_url: str = "http://127.0.0.1:8002"  # write path: kubectl proxy impersonating the least-privilege SA (infra/run-chaos-proxy.sh)
     chaos_recovery_timeout_s: int = 180
+    # API hardening (see app/core/security.py). Token empty = no authentication (local use); rate limit 0 = off.
+    api_token: str | None = Field(default=None, repr=False)
+    rate_limit_per_min: int = 120
     trace_api_url: str = "http://127.0.0.1:8000"  # where the worker posts anomaly events
     source_probe_timeout_s: float = 2.0
 
@@ -53,6 +57,9 @@ class Settings(BaseSettings):
     # OFF by default: turning it on lets TRACE close existing incidents, so it is an explicit decision (TRACE_AUTO_RECOVERY_ENABLED=true).
     # GET /api/v1/incidents/lifecycle/preview shows what it would do without changing anything.
     auto_recovery_enabled: bool = False
+    # Only incidents first detected at or after this moment (ISO-8601, e.g. 2026-12-08T04:00:00Z) are ever handled
+    # automatically, so enabling the lifecycle cannot silently close incidents that already existed. Empty = no cutoff.
+    auto_recovery_since: datetime | None = None
     auto_recovery_quiet_s: int = 300
     recovery_required_checks: int = 5
 
@@ -85,7 +92,7 @@ class Settings(BaseSettings):
     promql_cpu_cores: str = 'sum(rate(container_cpu_usage_seconds_total{namespace="default",container!=""}[1m]))'
     promql_memory_bytes: str = 'sum(container_memory_working_set_bytes{namespace="default",container!=""})'
 
-    @field_validator("gemini_api_key", "gemini_model", "gemini_price_in_per_m", "gemini_price_out_per_m", mode="before")
+    @field_validator("api_token", "gemini_api_key", "gemini_model", "gemini_price_in_per_m", "gemini_price_out_per_m", mode="before")
     @classmethod
     def _blank_is_none(cls, v):
         return None if isinstance(v, str) and not v.strip() else v
