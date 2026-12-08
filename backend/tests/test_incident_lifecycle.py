@@ -619,3 +619,27 @@ def test_a_symptom_two_hops_above_a_cascade_still_joins_through_its_direct_calle
     _touch(chk["incident_id"], NOW + timedelta(seconds=30))
     fe = post(client, "frontend", "error_rate", at=NOW + timedelta(seconds=60))             # calls checkout
     assert chk["incident_id"] == pay["incident_id"] == fe["incident_id"]
+
+
+def test_recovery_ignores_a_memory_level_shift_the_detector_would_not_alert_on(client, monkeypatch):
+    """INC-050/051 (live): a replaced pod settled at 51% instead of 41% memory; the old band called that unhealthy for ever."""
+    from types import SimpleNamespace
+    from app.services.prom import SourceState
+    iid = post(client, "currencyservice", "memory_pct")["incident_id"]
+    db = SessionLocal()
+    try:
+        inc = db.get(Incident, iid)
+        t0 = inc.first_detected_at if inc.first_detected_at.tzinfo else inc.first_detected_at.replace(tzinfo=timezone.utc)
+        quiet = [(t0 - timedelta(minutes=45 - i), 41.0 + (i % 3) * 0.3) for i in range(40)]
+
+        def feed(last):
+            pts = quiet + [(t0 + timedelta(minutes=i), last) for i in range(1, 5)]
+            return SimpleNamespace(state=SourceState.OK, detail="", series={"currencyservice": pts})
+        monkeypatch.setattr(rec, "service_series", lambda *a, **k: feed(51.0))
+        sigs = {x["metric"]: x for x in rec._signals(auto_settings(), inc)}
+        assert sigs["memory_pct"]["state"] == "healthy"
+        monkeypatch.setattr(rec, "service_series", lambda *a, **k: feed(85.0))      # a genuine rise toward the limit is still unhealthy
+        sigs = {x["metric"]: x for x in rec._signals(auto_settings(), inc)}
+        assert sigs["memory_pct"]["state"] == "unhealthy"
+    finally:
+        db.close()

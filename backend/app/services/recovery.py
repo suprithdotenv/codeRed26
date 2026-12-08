@@ -49,6 +49,10 @@ def _signals(s: Settings, inc: Incident) -> list[dict]:
         if metric == "replicas_available":
             lo = max(lo, 0.5)
         ok_hi = all(v <= hi for v in latest) if m.direction in ("up", "both") else True
+        # The detector never raises a statistical alert below this absolute value, so a recovery check must not call it unhealthy either
+        # (a replaced pod settles at a different memory level than its predecessor, which would otherwise never match the old band).
+        if not ok_hi and max(latest) < det.STATISTICAL_MIN_VALUE.get(metric, float("-inf")):
+            ok_hi = True
         ok_lo = all(v >= lo for v in latest) if m.direction in ("down", "both") else True
         rules = det.evaluate_rules(svc, {metric: cur, "throughput": cur if metric == "throughput" else 1.0}, base.median) \
             if metric in ("error_rate", "memory_pct", "restarts_5m", "replicas_available", "pods_unready") else []
