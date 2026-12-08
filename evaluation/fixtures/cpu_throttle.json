@@ -1,0 +1,185 @@
+{
+  "name": "cpu_throttle",
+  "description": "productcatalogservice CPU limit lowered to 30m; heavy throttling raises its latency and drags recommendation/frontend. Jaeger is SAMPLED. Decoy: recommendation latency alert fires first.",
+  "ground_truth": {
+    "service": "productcatalogservice",
+    "keywords_any": [
+      "cpu",
+      "throttl",
+      "limit",
+      "resource"
+    ],
+    "wrong_services": [
+      "recommendationservice",
+      "frontend"
+    ]
+  },
+  "incident": {
+    "id": "FX-CPU",
+    "service": "recommendationservice",
+    "severity": "medium",
+    "environment": "kind/trace",
+    "detected_at": "2026-12-07T12:10:00Z"
+  },
+  "window": {
+    "start": "2026-12-07T11:58:00Z",
+    "end": "2026-12-07T12:15:00Z"
+  },
+  "anomalies": [
+    {
+      "service": "recommendationservice",
+      "metric": "latency_p95",
+      "current_value": 410,
+      "baseline": 95,
+      "unit": "ms",
+      "trigger": "statistical",
+      "rule": null,
+      "at": "2026-12-07T12:10:00Z"
+    },
+    {
+      "service": "productcatalogservice",
+      "metric": "latency_p95",
+      "current_value": 380,
+      "baseline": 12,
+      "unit": "ms",
+      "trigger": "statistical",
+      "rule": null,
+      "at": "2026-12-07T12:11:00Z"
+    }
+  ],
+  "related_services": [
+    "recommendationservice",
+    "productcatalogservice",
+    "frontend",
+    "checkoutservice"
+  ],
+  "evidence": [
+    {
+      "id": "EV-001",
+      "source": "prometheus",
+      "kind": "metric",
+      "service": "recommendationservice",
+      "timestamp": "2026-12-07T12:10:00Z",
+      "content": "latency_p95 for recommendationservice = 410 ms (baseline 95 ms)",
+      "value": 410,
+      "unit": "ms",
+      "metric": "latency_p95",
+      "trace_id": null,
+      "meta": {}
+    },
+    {
+      "id": "EV-002",
+      "source": "prometheus",
+      "kind": "metric",
+      "service": "productcatalogservice",
+      "timestamp": "2026-12-07T12:11:00Z",
+      "content": "latency_p95 for productcatalogservice = 380 ms (baseline 12 ms)",
+      "value": 380,
+      "unit": "ms",
+      "metric": "latency_p95",
+      "trace_id": null,
+      "meta": {}
+    },
+    {
+      "id": "EV-003",
+      "source": "prometheus",
+      "kind": "metric",
+      "service": "productcatalogservice",
+      "timestamp": "2026-12-07T12:09:00Z",
+      "content": "cpu for productcatalogservice = 0.030 cores (limit 0.030 cores, 100% of limit; baseline 0.012)",
+      "value": 0.03,
+      "unit": "cores",
+      "metric": "cpu",
+      "trace_id": null,
+      "meta": {}
+    },
+    {
+      "id": "EV-004",
+      "source": "kubernetes",
+      "kind": "k8s_rollout",
+      "service": "productcatalogservice",
+      "timestamp": "2026-12-07T12:07:15Z",
+      "content": "Rollout: Deployment productcatalogservice created ReplicaSet productcatalogservice-7a1d (revision 6, image productcatalogservice:v0.10.1) at 2026-12-07T12:07:15Z; desired replicas 1, available 1",
+      "value": null,
+      "unit": null,
+      "metric": null,
+      "trace_id": null,
+      "meta": {
+        "revision": 6,
+        "rollout_in_window": true
+      }
+    },
+    {
+      "id": "EV-005",
+      "source": "kubernetes",
+      "kind": "k8s_event",
+      "service": "productcatalogservice",
+      "timestamp": "2026-12-07T12:07:15Z",
+      "content": "Deployment productcatalogservice: resources.limits.cpu changed 200m -> 30m",
+      "value": null,
+      "unit": null,
+      "metric": null,
+      "trace_id": null,
+      "meta": {}
+    },
+    {
+      "id": "EV-006",
+      "source": "jaeger",
+      "kind": "trace",
+      "service": "recommendationservice",
+      "timestamp": "2026-12-07T12:10:20Z",
+      "content": "ListRecommendations span 402ms; child hipstershop.ProductCatalogService/ListProducts 371ms",
+      "value": 402,
+      "unit": "ms",
+      "metric": null,
+      "trace_id": "9a8b7c6d5e4f30211203f4e5d6c7b8a9",
+      "meta": {}
+    },
+    {
+      "id": "EV-007",
+      "source": "prometheus",
+      "kind": "metric",
+      "service": "productcatalogservice",
+      "timestamp": "2026-12-07T12:11:00Z",
+      "content": "error_rate for productcatalogservice = 0.1% (baseline 0.1%)",
+      "value": 0.1,
+      "unit": "%",
+      "metric": "error_rate",
+      "trace_id": null,
+      "meta": {}
+    },
+    {
+      "id": "EV-008",
+      "source": "prometheus",
+      "kind": "metric",
+      "service": "recommendationservice",
+      "timestamp": "2026-12-07T12:10:00Z",
+      "content": "cpu for recommendationservice = 0.04 cores (baseline 0.04)",
+      "value": 0.04,
+      "unit": "cores",
+      "metric": "cpu",
+      "trace_id": null,
+      "meta": {}
+    }
+  ],
+  "evidence_quality": {
+    "prometheus": "OK",
+    "loki": "EMPTY",
+    "jaeger": "SAMPLED",
+    "kubernetes": "OK"
+  },
+  "evidence_gaps": [
+    {
+      "source": "loki",
+      "state": "EMPTY",
+      "what": "error logs: productcatalogservice",
+      "detail": "no error lines in window"
+    },
+    {
+      "source": "jaeger",
+      "state": "SAMPLED",
+      "what": "traces: recommendationservice",
+      "detail": "10% sampling; latency distribution approximate"
+    }
+  ]
+}

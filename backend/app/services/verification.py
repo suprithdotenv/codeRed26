@@ -18,6 +18,20 @@ VERIFIED, CONTRADICTED, NEEDS, UNVERIFIABLE = "VERIFIED", "CONTRADICTED", "NEEDS
 _NUM = re.compile(r"-?\d+(?:\.\d+)?")
 _DEPLOY = re.compile(r"(?i)\b(deploy\w*|rollout|rolled out|release|new image|image (update|change)|bad change|config(uration)? change)\b")
 TS_TOLERANCE = timedelta(seconds=120)
+# "10,000" -> "10000" before numbers are read; only commas followed by exactly three digits
+_THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
+# surrounding punctuation/quote marks a model adds around a quote ("...", trailing period)
+_QUOTE_EDGES = " \t\n.,;:!?\"'`\u201c\u201d\u2018\u2019()[]"
+# a negation shortly before a deployment keyword: "not a config change", "no rollout", "ruled out a deploy"
+_NEGATION = re.compile(r"(?i)\b(not|no|never|without|rather than|instead of|ruled out|rules out|unrelated to)\b(\W+\w+){0,3}\W*$")
+_UNITS = {
+    "ms": "ms", "msec": "ms", "millisecond": "ms", "milliseconds": "ms",
+    "s": "s", "sec": "s", "secs": "s", "second": "s", "seconds": "s",
+    "%": "%", "percent": "%", "pct": "%",
+    "cores": "cores", "core": "cores", "cpu cores": "cores", "cpu": "cores",
+    "req/s": "req/s", "rps": "req/s", "requests/s": "req/s", "requests per second": "req/s", "req/sec": "req/s",
+    "count": "count", "restarts": "count", "pods": "count", "replicas": "count",
+}
 
 
 @dataclass
@@ -38,6 +52,26 @@ def _norm(t: str) -> str:
 
 def _close(a: float, b: float) -> bool:
     return abs(a - b) <= max(0.01, 0.02 * max(abs(a), abs(b)))
+
+
+def _rounds_to(claimed: float, recorded: float) -> bool:
+    """True when the claim is the record rounded to the claim's own precision: '18' for 18.4, '0.03' for 0.031."""
+    text = repr(float(claimed))
+    decimals = 0 if float(claimed).is_integer() else len(text.split(".")[1].rstrip("0"))
+    return abs(claimed - recorded) <= 0.5 * 10 ** -decimals + 1e-9
+
+
+def _unit(u: str | None) -> str | None:
+    if u is None:
+        return None
+    k = re.sub(r"\s+", " ", str(u)).strip().lower()
+    return _UNITS.get(k, k)
+
+
+def _deploy_negated(text: str) -> bool:
+    """True when every deployment keyword in the text is negated ('this was not a config change')."""
+    hits = list(_DEPLOY.finditer(text))
+    return bool(hits) and all(_NEGATION.search(text[max(0, m.start() - 60):m.start()]) for m in hits)
 
 
 def _parse_ts(v: Any) -> datetime | None:
@@ -83,8 +117,8 @@ def verify_claim(claim: dict, ev: dict[str, Ev], quality: dict[str, str], window
     outcome = None
     # --- 2. quote
     quote = claim.get("quote")
-    if quote:
-        q = _norm(str(quote))
+    if quote and _norm(str(quote)).strip(_QUOTE_EDGES):
+        q = _norm(str(quote)).strip(_QUOTE_EDGES)
         hit = [c.evidence_id for c in cited if q in _norm(c.content)]
         if hit:
             checks["quote_matches"] = {"pass": True, "detail": f"quote found in {', '.join(hit)}"}
@@ -100,8 +134,9 @@ def verify_claim(claim: dict, ev: dict[str, Ev], quality: dict[str, str], window
         unit = claim.get("unit")
         found = None
         for c in cited:
-            nums = ([c.value] if c.value is not None else []) + [float(x) for x in _NUM.findall(c.content)]
-            if any(_close(float(val), n) for n in nums) and not (unit and c.unit and unit != c.unit):
+            nums = ([c.value] if c.value is not None else []) + [float(x) for x in _NUM.findall(_THOUSANDS.sub("", c.content))]
+            close = any(_close(float(val), n) or _rounds_to(float(val), n) for n in nums)
+            if close and not (unit and c.unit and _unit(unit) != _unit(c.unit)):
                 found = c.evidence_id
                 break
         if found:
@@ -130,7 +165,13 @@ def verify_claim(claim: dict, ev: dict[str, Ev], quality: dict[str, str], window
 
     # --- 5. support
     if ctype == "causal":
-        if _DEPLOY.search(text):
+        if _DEPLOY.search(text) and _deploy_negated(text):
+            # the claim DENIES a deployment cause: only a rollout inside the window contradicts it
+            ro_in = [c.evidence_id for c in cited if c.kind == "k8s_rollout" and (c.meta or {}).get("rollout_in_window")]
+            if ro_in:
+                checks["supports"] = {"pass": False, "detail": f"the claim rules out a deployment, but {', '.join(ro_in)} shows a rollout inside the window"}
+                return CONTRADICTED, checks
+        elif _DEPLOY.search(text):
             ro = [c for c in cited if c.kind == "k8s_rollout"]
             if any(not (c.meta or {}).get("rollout_in_window", True) for c in ro):
                 checks["supports"] = {"pass": False, "detail": "Kubernetes records show no rollout inside the window; the deployment theory is contradicted"}

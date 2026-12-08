@@ -1,0 +1,187 @@
+{
+  "name": "pod_crash_oom",
+  "description": "cartservice is OOMKilled and restarts repeatedly; frontend errors are a downstream symptom. Decoy: currency latency wobble.",
+  "ground_truth": {
+    "service": "cartservice",
+    "keywords_any": [
+      "oom",
+      "memory",
+      "out of memory",
+      "killed",
+      "restart",
+      "crash"
+    ],
+    "wrong_services": [
+      "frontend",
+      "currencyservice"
+    ]
+  },
+  "incident": {
+    "id": "FX-OOM",
+    "service": "cartservice",
+    "severity": "high",
+    "environment": "kind/trace",
+    "detected_at": "2026-12-07T10:06:00Z"
+  },
+  "window": {
+    "start": "2026-12-07T09:55:00Z",
+    "end": "2026-12-07T10:10:00Z"
+  },
+  "anomalies": [
+    {
+      "service": "cartservice",
+      "metric": "restarts_5m",
+      "current_value": 3,
+      "baseline": 0,
+      "unit": "count",
+      "trigger": "statistical",
+      "rule": null,
+      "at": "2026-12-07T10:06:00Z"
+    },
+    {
+      "service": "frontend",
+      "metric": "error_rate",
+      "current_value": 6.8,
+      "baseline": 0.4,
+      "unit": "%",
+      "trigger": "critical_rule",
+      "rule": "error_rate > 5%",
+      "at": "2026-12-07T10:07:00Z"
+    }
+  ],
+  "related_services": [
+    "cartservice",
+    "frontend",
+    "redis-cart",
+    "checkoutservice"
+  ],
+  "evidence": [
+    {
+      "id": "EV-001",
+      "source": "kubernetes",
+      "kind": "k8s_event",
+      "service": "cartservice",
+      "timestamp": "2026-12-07T10:04:12Z",
+      "content": "Pod cartservice-6d8f7b-x2k9p container server terminated: reason=OOMKilled exitCode=137",
+      "value": null,
+      "unit": null,
+      "metric": null,
+      "trace_id": null,
+      "meta": {}
+    },
+    {
+      "id": "EV-002",
+      "source": "prometheus",
+      "kind": "metric",
+      "service": "cartservice",
+      "timestamp": "2026-12-07T10:04:00Z",
+      "content": "memory_pct for cartservice reached 98.7% of limit (baseline 41%)",
+      "value": 98.7,
+      "unit": "%",
+      "metric": "memory_pct",
+      "trace_id": null,
+      "meta": {}
+    },
+    {
+      "id": "EV-003",
+      "source": "prometheus",
+      "kind": "metric",
+      "service": "cartservice",
+      "timestamp": "2026-12-07T10:06:00Z",
+      "content": "restarts_5m for cartservice = 3 (baseline 0)",
+      "value": 3,
+      "unit": "count",
+      "metric": "restarts_5m",
+      "trace_id": null,
+      "meta": {}
+    },
+    {
+      "id": "EV-004",
+      "source": "kubernetes",
+      "kind": "k8s_state",
+      "service": "cartservice",
+      "timestamp": "2026-12-07T10:06:30Z",
+      "content": "Deployment cartservice: desired 1, available 0, restartCount 3, last state OOMKilled",
+      "value": null,
+      "unit": null,
+      "metric": null,
+      "trace_id": null,
+      "meta": {}
+    },
+    {
+      "id": "EV-005",
+      "source": "loki",
+      "kind": "log",
+      "service": "frontend",
+      "timestamp": "2026-12-07T10:05:02Z",
+      "content": "level=error msg=\"request error\" error=\"rpc error: code = Unavailable desc = failed to get user cart\"",
+      "value": null,
+      "unit": null,
+      "metric": null,
+      "trace_id": null,
+      "meta": {}
+    },
+    {
+      "id": "EV-006",
+      "source": "jaeger",
+      "kind": "trace",
+      "service": "frontend",
+      "timestamp": "2026-12-07T10:05:05Z",
+      "content": "GET /cart span ERROR; child hipstershop.CartService/GetCart failed Unavailable after 2ms",
+      "value": 2,
+      "unit": "ms",
+      "metric": null,
+      "trace_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+      "meta": {}
+    },
+    {
+      "id": "EV-007",
+      "source": "prometheus",
+      "kind": "metric",
+      "service": "frontend",
+      "timestamp": "2026-12-07T10:07:00Z",
+      "content": "error_rate for frontend = 6.8% (baseline 0.4%)",
+      "value": 6.8,
+      "unit": "%",
+      "metric": "error_rate",
+      "trace_id": null,
+      "meta": {}
+    },
+    {
+      "id": "EV-008",
+      "source": "prometheus",
+      "kind": "metric",
+      "service": "currencyservice",
+      "timestamp": "2026-12-07T10:05:00Z",
+      "content": "latency_p95 for currencyservice = 38 ms (baseline 31 ms)",
+      "value": 38,
+      "unit": "ms",
+      "metric": "latency_p95",
+      "trace_id": null,
+      "meta": {}
+    },
+    {
+      "id": "EV-009",
+      "source": "kubernetes",
+      "kind": "k8s_rollout",
+      "service": "cartservice",
+      "timestamp": "2026-12-07T08:12:00Z",
+      "content": "No rollout of cartservice within the investigation window (2026-12-07T09:55:00Z to 2026-12-07T10:10:00Z). Current revision 4 created at 2026-12-07T08:12:00Z",
+      "value": null,
+      "unit": null,
+      "metric": null,
+      "trace_id": null,
+      "meta": {
+        "revision": 4,
+        "rollout_in_window": false
+      }
+    }
+  ],
+  "evidence_quality": {
+    "prometheus": "OK",
+    "loki": "OK",
+    "jaeger": "OK",
+    "kubernetes": "OK"
+  },
+  "evidence_gaps": []
+}
