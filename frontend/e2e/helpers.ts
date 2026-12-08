@@ -1,0 +1,30 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- the e2e checks read untyped JSON straight from the API */
+import { expect, type Page } from "@playwright/test";
+
+export const API = process.env.E2E_API_URL ?? "http://127.0.0.1:8000/api/v1";
+
+/** Collects console errors and failed/5xx API responses while a page is open. */
+export function watch(page: Page) {
+  const problems: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error") problems.push(`console: ${m.text().slice(0, 200)}`); });
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message.slice(0, 200)}`));
+  page.on("response", (r) => { if (r.url().includes("/api/") && r.status() >= 500) problems.push(`${r.status()} ${r.url()}`); });
+  page.on("requestfailed", (r) => { if (r.url().includes("/api/") && !r.failure()?.errorText.includes("ABORTED")) problems.push(`failed ${r.url()}`); });
+  return problems;
+}
+
+export async function noHorizontalOverflow(page: Page) {
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(over, `page scrolls horizontally by ${over}px`).toBeLessThanOrEqual(1);
+}
+
+export async function settle(page: Page) {
+  await page.waitForLoadState("networkidle").catch(() => {});
+  await page.waitForTimeout(800);
+}
+
+export async function apiJson<T = any>(path: string): Promise<T> {
+  const r = await fetch(API + path);
+  if (!r.ok) throw new Error(`${path} -> ${r.status}`);
+  return r.json() as Promise<T>;
+}
