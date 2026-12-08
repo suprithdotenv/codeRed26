@@ -86,8 +86,15 @@ def _find_group_target(db: Session, topo: Topology, ev: AnomalyEvent) -> Inciden
     own = [(t, inc) for t, inc in eligible if ev.service in {inc.service, *inc.related_services}]
     if own:
         return max(own, key=lambda x: (x[0], x[1].first_detected_at))[1]
-    neighbours = topo.callees(ev.service) | topo.callers(ev.service)
-    near = [(t, inc) for t, inc in eligible if {inc.service, *inc.related_services} & neighbours]
+    # Failures propagate UP the call graph (a failing callee makes its callers slow or erroring), so:
+    #   * the alerting service is a direct CALLER of a service already in the incident: a symptom, so it joins;
+    #   * the alerting service is a direct CALLEE of the incident's ORIGIN: the root cause detected after its symptom, so it joins.
+    # It does NOT join merely because it is a callee of some symptom service. `frontend` calls nearly everything, so that reading
+    # would chain every independent fault into one incident (measured: recommendationservice, adservice and cartservice faults
+    # minutes apart all merged through frontend).
+    callees_of_ev = topo.callees(ev.service)
+    near = [(t, inc) for t, inc in eligible
+            if (callees_of_ev & {inc.service, *inc.related_services}) or inc.service in topo.callers(ev.service)]
     if near:   # a symptom alert fitting several incidents joins the one that has been alerting most recently
         return max(near, key=lambda x: (x[0], x[1].first_detected_at))[1]
     return None
@@ -112,7 +119,7 @@ def ingest_event(db: Session, topo: Topology, ev: AnomalyEvent) -> EventResult:
             return EventResult(incident_id=target.id, action="deduplicated",
                                reason=f"same service+metric already alerting in {target.id}")
         action, inc = "joined", target
-        reason = f"{ev.service} directly calls or is called by a service of {target.id} within the grouping window"
+        reason = f"{ev.service} is a direct caller of a service in {target.id}, or a direct callee of its origin, within the grouping window"
     else:
         action = "created"
         reason = "no active related incident"

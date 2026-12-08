@@ -554,3 +554,38 @@ def test_a_services_own_incident_wins_over_a_neighbour_match(client):
     assert again["incident_id"] == cart["incident_id"]                        # its own incident, never the adservice one
     incs = {i["id"]: i for i in client.get("/api/v1/incidents").json()["items"]}
     assert ad in incs and "cartservice" not in client.get(f"/api/v1/incidents/{ad}").json()["related_services"]
+
+
+def test_independent_faults_do_not_chain_together_through_a_shared_caller(client):
+    """Measured live (EXP-050..052): recommendationservice, adservice and cartservice failed minutes apart. frontend, a caller of all
+    three, joined the first incident as a symptom; the later faults then matched it as 'neighbours of a member' and all merged."""
+    rec_ = post(client, "recommendationservice", "latency_p95", at=NOW)
+    sym = post(client, "frontend", "latency_p95", at=NOW + timedelta(seconds=5))
+    assert sym["action"] == "joined" and sym["incident_id"] == rec_["incident_id"]        # a real symptom: frontend calls it
+    _touch(rec_["incident_id"], NOW + timedelta(seconds=5))
+    ad = post(client, "adservice", "replicas_available", at=NOW + timedelta(seconds=60))
+    _touch(ad["incident_id"], NOW + timedelta(seconds=60))
+    cart = post(client, "cartservice", "replicas_available", at=NOW + timedelta(seconds=120))
+    assert ad["action"] == "created" and cart["action"] == "created"
+    assert len({rec_["incident_id"], ad["incident_id"], cart["incident_id"]}) == 3
+    first = client.get(f"/api/v1/incidents/{rec_['incident_id']}").json()
+    assert first["service"] == "recommendationservice" and set(first["related_services"]) == {"frontend"}
+
+
+def test_a_root_cause_detected_after_its_symptom_still_joins(client):
+    """frontend alerts first (a symptom); currencyservice, which it calls, is detected a minute later: same problem."""
+    fe = post(client, "frontend", "latency_p95", at=NOW)
+    _touch(fe["incident_id"], NOW)
+    cur = post(client, "currencyservice", "restarts_5m", at=NOW + timedelta(seconds=60))
+    assert cur["action"] == "joined" and cur["incident_id"] == fe["incident_id"]
+    inc = client.get(f"/api/v1/incidents/{fe['incident_id']}").json()
+    assert inc["service"] == "currencyservice"                                             # origin moves to the deepest alerting service
+
+
+def test_a_symptom_two_hops_above_a_cascade_still_joins_through_its_direct_callee(client):
+    pay = post(client, "paymentservice", "error_rate", at=NOW)
+    _touch(pay["incident_id"], NOW)
+    chk = post(client, "checkoutservice", "error_rate", at=NOW + timedelta(seconds=30))     # calls payment
+    _touch(chk["incident_id"], NOW + timedelta(seconds=30))
+    fe = post(client, "frontend", "error_rate", at=NOW + timedelta(seconds=60))             # calls checkout
+    assert chk["incident_id"] == pay["incident_id"] == fe["incident_id"]
