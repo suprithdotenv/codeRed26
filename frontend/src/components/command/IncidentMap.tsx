@@ -81,7 +81,7 @@ export function IncidentMap({ topology, observed, roles, hrefFor }: { topology: 
         data-role={role ?? "none"} data-health={n.health}
         style={{ left: p.x - pos.cw / 2, top: p.y - CARD_H / 2, width: pos.cw, height: CARD_H }}
         className={cn("absolute flex items-center gap-2 rounded-2xl border px-2.5 transition-[opacity,box-shadow,transform] duration-150 hover:-translate-y-0.5 hover:shadow-lift",
-          role === "origin" ? "border-[#f1a0a0] bg-[#fff3f3] shadow-[0_0_0_5px_rgba(239,68,68,0.10),0_10px_24px_-10px_rgba(239,68,68,0.5)]" : role === "affected" ? "border-[#efcb86] bg-[#fffaf0]" : "border-[#e3dff5] bg-white shadow-card",
+          role === "origin" ? "border-[#f1a0a0] bg-[#fff3f3] shadow-[0_0_0_5px_rgba(239,68,68,0.10),0_10px_24px_-10px_rgba(239,68,68,0.5)]" : role === "affected" ? "border-[#efcb86] bg-[#fffaf0]" : "border-[#e0e8ea] bg-white shadow-card",
           near && !near.has(id) && "opacity-40")}>
         <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-white/80 text-accent ring-1 ring-black/5"><ServiceIcon node={n} className={cn("size-[17px]", role === "origin" && "text-crit")} strokeWidth={1.9} /></span>
         <span className="min-w-0 flex-1 leading-tight">
@@ -96,15 +96,15 @@ export function IncidentMap({ topology, observed, roles, hrefFor }: { topology: 
   return (
     <div ref={wrap} className="relative w-full" style={{ height: H }}>
       {LAYERS.map((l, i) => (
-        <div key={l} className="absolute inset-x-0 rounded-2xl bg-[#f6f4fd]" style={{ top: bandY(i), height: bandH(l) }}>
+        <div key={l} className="absolute inset-x-0 rounded-2xl bg-[#f3f7f7]" style={{ top: bandY(i), height: bandH(l) }}>
           <div className="absolute left-4 top-2.5 text-[12px] font-semibold text-muted">{LAYER_INFO[l].title}<span className="ml-2 hidden font-normal text-dim lg:inline">{LAYER_INFO[l].hint}</span></div>
         </div>
       ))}
       <svg className="pointer-events-none absolute inset-0" width={W} height={H} aria-hidden>
         <defs>
-          {[["n", "#a39ecf"], ["r", "#ef4444"]].map(([k, c]) => <marker key={k} id={`ah-${k}`} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,1 L9,5 L0,9z" fill={c} /></marker>)}
+          {[["n", "#a9bfc3"], ["r", "#ef4444"]].map(([k, c]) => <marker key={k} id={`ah-${k}`} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,1 L9,5 L0,9z" fill={c} /></marker>)}
         </defs>
-        {edges.filter((e) => e && !e.alerted).map((e) => e && <path key={e.key} d={e.d} fill="none" stroke="#a39ecf" strokeWidth={1.5} strokeDasharray={e.dotted ? "2 5" : undefined} markerEnd="url(#ah-n)" opacity={e.dim ? 0.15 : e.dotted ? 0.55 : 0.9} data-edge="neutral" />)}
+        {edges.filter((e) => e && !e.alerted).map((e) => e && <path key={e.key} d={e.d} fill="none" stroke="#a9bfc3" strokeWidth={1.5} strokeDasharray={e.dotted ? "2 5" : undefined} markerEnd="url(#ah-n)" opacity={e.dim ? 0.15 : e.dotted ? 0.55 : 0.9} data-edge="neutral" />)}
         {edges.filter((e) => e && e.alerted).map((e) => e && <path key={e.key} d={e.d} fill="none" stroke="#ef4444" strokeWidth={2.6} markerEnd="url(#ah-r)" opacity={e.dim ? 0.3 : 1} data-edge="incident" />)}
       </svg>
       {Object.keys(pos.p).map(card)}

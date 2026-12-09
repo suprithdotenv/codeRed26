@@ -1,17 +1,24 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { AlertTriangle, ArrowRight, Check, CheckCircle2, Loader2, Search, Sparkles, ShieldCheck, Telescope } from "lucide-react";
+import { Activity, AlertTriangle, ArrowRight, Boxes, Check, CheckCircle2, CircleDashed, Loader2, Search, Siren, Sparkles, ShieldAlert, ShieldCheck, Telescope, TriangleAlert } from "lucide-react";
 import { useCallback, useMemo } from "react";
-import { useEdgeCheck, useEvidence, useIncident, useIncidents, useInvestigation, useMedia, useTopology } from "@/lib/hooks";
+import { useEvidence, useIncident, useIncidents, useInvestigation, useMedia, useOverview, useTopology } from "@/lib/hooks";
 import { headline, incidentMembers, SOURCE_LABEL, SOURCES } from "@/lib/graph";
 import { bySeverityThenRecent, isActive, SEV_BAR } from "@/lib/incident";
+import { C } from "@/lib/palette";
 import type { IncidentDetail, InvestigationView, ServiceNode } from "@/lib/types";
 import { ago, cn, fmtTime, span } from "@/lib/utils";
-import { IncidentState, Problem, SeverityStatus, Skeleton } from "@/components/ui/primitives";
-import { IncidentMap, shortName, type Role } from "./IncidentMap";
+import { Card, IncidentState, Problem, SeverityStatus, Skeleton, StatTile } from "@/components/ui/primitives";
+import { Donut } from "@/components/charts/Donut";
+import { KeyMetrics } from "@/components/graph/widgets";
+import { shortName, type Role } from "./IncidentMap";
 import { LAYER_INFO, layerOf, type Layer } from "./serviceMeta";
 import { ServiceIcon } from "./ServiceIcon";
+import { ActivityFeed, ExperimentsFeed, RecoveryCard, SourcesCard } from "./feeds";
+import { AlertBell } from "@/components/layout/status";
+import { TopologyMap } from "@/components/domain/TopologyMap";
+import { PageHead, Status } from "@/components/ui/primitives";
 
 function useIncidentParam() {
   const q = useSearchParams(); const router = useRouter(); const path = usePathname();
@@ -21,7 +28,7 @@ function useIncidentParam() {
 
 type StepState = "done" | "current" | "blocked" | "waiting";
 function Step({ n, icon: Icon, title, state, children }: { n: number; icon: typeof Check; title: string; state: StepState; children: React.ReactNode }) {
-  const ring = state === "done" ? "bg-[#22b573] text-white" : state === "current" ? "bg-accent text-white" : state === "blocked" ? "bg-[#f59e0b] text-white" : "bg-tint text-dim";
+  const ring = state === "done" ? "bg-ok-bright text-white" : state === "current" ? "bg-accent text-white" : state === "blocked" ? "bg-warn-bright text-white" : "bg-tint text-dim";
   return (
     <li className="relative flex min-w-0 gap-3" data-step={n} data-state={state}>
       <span className={cn("relative z-10 grid size-9 shrink-0 place-items-center rounded-full", ring)}>{state === "done" ? <Check className="size-[18px]" strokeWidth={3} /> : state === "current" ? <Loader2 className="size-[18px] animate-spin" /> : state === "blocked" ? <AlertTriangle className="size-[17px]" strokeWidth={2.4} /> : <Icon className="size-[17px]" />}</span>
@@ -47,29 +54,17 @@ function Pipeline({ inc, evCount, evSources, inv }: { inc?: IncidentDetail; evCo
   );
 }
 
-function Legend() {
-  const sw = (c: string) => <span className="inline-block size-2.5 rounded-full" style={{ background: c }} />;
-  const line = (extra: React.ReactNode) => <svg width="30" height="10" aria-hidden className="inline-block">{extra}</svg>;
-  return (
-    <ul className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[12.5px] text-muted" aria-label="Legend">
-      <li className="flex items-center gap-1.5">{sw("#22b573")}Healthy</li>
-      <li className="flex items-center gap-1.5">{sw("#f59e0b")}Affected</li>
-      <li className="flex items-center gap-1.5">{sw("#ef4444")}Failing</li>
-      <li className="flex items-center gap-1.5">{line(<path d="M1 5H29" stroke="#a39ecf" strokeWidth="1.6" />)}Calls</li>
-      <li className="flex items-center gap-1.5">{line(<path d="M1 5H29" stroke="#a39ecf" strokeWidth="1.6" strokeDasharray="2 5" />)}Declared, never seen in traces</li>
-      <li className="flex items-center gap-1.5">{line(<path d="M1 5H29" stroke="#ef4444" strokeWidth="2.6" />)}Alerts on both ends</li>
-    </ul>
-  );
-}
-
 function ServiceChip({ n, role, href }: { n: ServiceNode; role?: Role; href: string }) {
   return <Link href={href} className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[13px] font-semibold hover:shadow-card", role === "origin" ? "border-[#f1a0a0] bg-[#fff3f3] text-crit" : "border-[#efcb86] bg-[#fffaf0] text-warn")}>{shortName(n)}{role === "origin" && <span className="text-[11px] font-medium">failing</span>}</Link>;
 }
 
+/** Overview: the former Command Center and Overview pages in one. Health figures, the system status, the dependency
+ *  map (the Overview map, with a service icon on each node), the selected incident, feeds and key metrics. */
 export function CommandCenter() {
+  const router = useRouter();
   const { i: urlInc, set } = useIncidentParam();
   const phone = useMedia("(max-width: 639px)");
-  const topo = useTopology(); const edgeCheck = useEdgeCheck(); const incidents = useIncidents();
+  const topo = useTopology(); const incidents = useIncidents(); const ov = useOverview();
   const all = useMemo(() => incidents.data?.items ?? [], [incidents.data]);
   const active = useMemo(() => all.filter(isActive).sort(bySeverityThenRecent), [all]);
   const incId = urlInc ?? active[0]?.id ?? null;
@@ -77,7 +72,6 @@ export function CommandCenter() {
   const inc = incId ? incQ.data : undefined;
   const nodes = useMemo(() => topo.data?.nodes ?? [], [topo.data]);
   const byId = useMemo(() => Object.fromEntries(nodes.map((n) => [n.id, n])), [nodes]);
-  const observed = useMemo(() => (edgeCheck.data?.state === "OK" || edgeCheck.data?.state === "SAMPLED" ? Object.fromEntries(edgeCheck.data.edges.map((e) => [`${e.source}->${e.target}`, e.observed])) : undefined), [edgeCheck.data]);
 
   const roles = useMemo(() => {
     const r: Record<string, Role> = {};
@@ -92,63 +86,92 @@ export function CommandCenter() {
   const affected = Object.entries(roles).filter(([, v]) => v === "affected").map(([k]) => byId[k]);
   const ai = invQ.data?.ai.available ? invQ.data : undefined;
   const topHyp = ai?.hypotheses[0];
-  const healthy = !active.length && !nodes.some((n) => n.health === "failing" || n.health === "degraded");
+  const unknownAll = nodes.length > 0 && count("unknown") === nodes.length;
+  const healthy = !active.length && nodes.length > 0 && count("healthy") === nodes.length;
 
-  if (topo.isError) return <div className="p-8"><Problem title="Could not load the system" error={topo.error}>The Command Center needs the topology from the TRACE API.</Problem></div>;
+  if (topo.isError) return <Problem title="Could not load the system" error={topo.error}>The Command Center needs the topology from the TRACE API.</Problem>;
 
   const h = headline(nodes);
-  const title = !topo.data ? "" : inc && origin ? `${origin.label} is failing${affected.length ? `, and ${affected.length} other service${affected.length === 1 ? " is" : "s are"} affected` : ""}.` : healthy ? `All ${nodes.length} services are healthy.` : h.text;
+  const title = !topo.data ? "" : inc && origin ? `${origin.label} is failing${affected.length ? `, and ${affected.length} other service${affected.length === 1 ? " is" : "s are"} affected` : ""}.`
+    : healthy ? `All ${nodes.length} services are healthy.` : unknownAll ? "No telemetry is arriving, so service health is unknown." : h.text;
+  const o = ov.data;
+
+  const kpis = (
+    <section aria-label="Key figures" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <StatTile dark icon={Boxes} label="Services monitored" value={nodes.length || "—"} sub="in the live topology" loading={topo.isLoading} href="/services" />
+      <StatTile icon={CheckCircle2} tone="ok" label="Healthy" value={count("healthy")} sub={`of ${nodes.length || "—"} services`} loading={topo.isLoading} href="/services?health=healthy" />
+      <StatTile icon={TriangleAlert} tone="warn" label="Degraded" value={count("degraded")} sub="slower or erroring" loading={topo.isLoading} href="/services?health=degraded" />
+      <StatTile icon={Siren} tone="crit" label="Failing" value={count("failing")} sub={count("unknown") ? `${count("unknown")} without telemetry` : "with open alerts"} loading={topo.isLoading} href="/services?health=failing" />
+      <StatTile icon={ShieldAlert} tone={active.length ? "crit" : "neutral"} label="Active incidents" value={incidents.data ? active.length : "—"} sub={o ? `${o.incidents.critical} critical` : " "} loading={incidents.isLoading} href="/incidents" />
+      <StatTile icon={Activity} tone="accent" label="Alerts today" value={o ? o.incidents.alerts_today : "—"} sub={o ? `worker ${o.worker.state.replace("_", " ")}` : " "} loading={ov.isLoading} href="/monitoring" />
+    </section>
+  );
 
   const hero = (
-    <section className="card p-5 sm:p-6" aria-label="System status">
-      <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
-        <div className="flex min-w-0 max-w-[820px] items-start gap-4">
-          <span className={cn("grid size-12 shrink-0 place-items-center rounded-2xl", healthy ? "bg-ok-soft text-[#22b573]" : "bg-crit-soft text-crit")}>{healthy ? <CheckCircle2 className="size-6" /> : <AlertTriangle className="size-6" />}</span>
-          <div className="min-w-0">
-            <div className="text-[13px] font-semibold text-muted">{healthy ? "System healthy" : inc ? `Active incident ${inc.id}` : "System needs attention"}</div>
-            {!topo.data ? <Skeleton className="mt-1 h-8 w-96 max-w-full" /> : <h1 className="mt-0.5 text-[24px] font-bold leading-tight tracking-tight sm:text-[28px]">{title}</h1>}
-            <p className="mt-1.5 text-[14px] text-muted">
-              {inc ? <><SeverityInline s={inc.severity} /> · detected {fmtTime(inc.first_detected_at)} ({ago(inc.first_detected_at)}) · open for {span(inc.first_detected_at, inc.status === "resolved" ? inc.last_updated_at : null)}</> : topo.data ? "No incident is open." : " "}
-            </p>
-            {topo.data && <p className="mt-1 text-[13px] text-dim"><b className="font-semibold text-ok">{count("healthy")}</b> healthy · <b className="font-semibold text-warn">{count("degraded")}</b> degraded · <b className="font-semibold text-crit">{count("failing")}</b> failing of {nodes.length} services</p>}
+    <section className="card overflow-hidden" aria-label="System status">
+      <div className={cn("h-1", healthy ? "bg-ok-bright" : inc ? "bg-crit" : unknownAll ? "bg-line-strong" : "bg-warn-bright")} aria-hidden />
+      <div className="p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
+          <div className="flex min-w-0 max-w-[860px] items-start gap-4">
+            <span className={cn("grid size-12 shrink-0 place-items-center rounded-2xl", healthy ? "bg-ok-soft text-ok" : unknownAll && !inc ? "bg-tint text-muted" : "bg-crit-soft text-crit")}>{healthy ? <CheckCircle2 className="size-6" /> : unknownAll && !inc ? <CircleDashed className="size-6" /> : <AlertTriangle className="size-6" />}</span>
+            <div className="min-w-0">
+              <div className="t-kicker">{healthy ? "System healthy" : inc ? `Active incident ${inc.id}` : "System needs attention"}</div>
+              {!topo.data ? <Skeleton className="mt-1 h-8 w-96 max-w-full" /> : <h2 className="mt-1 text-[22px] font-bold leading-tight tracking-tight sm:text-[26px]">{title}</h2>}
+              <p className="mt-1.5 text-[14px] text-muted">
+                {inc ? <><SeverityInline s={inc.severity} /> · detected {fmtTime(inc.first_detected_at)} ({ago(inc.first_detected_at)}) · open for {span(inc.first_detected_at, inc.status === "resolved" ? inc.last_updated_at : null)}</> : topo.data ? (unknownAll ? "Services are shown as unknown, never as healthy, until their telemetry arrives. See System health for what is unreachable." : "No incident is open.") : " "}
+              </p>
+              {topo.data && <p className="mt-1 text-[13px] text-dim"><b className="font-semibold text-ok">{count("healthy")}</b> healthy · <b className="font-semibold text-warn">{count("degraded")}</b> degraded · <b className="font-semibold text-crit">{count("failing")}</b> failing of {nodes.length} services</p>}
+            </div>
           </div>
+          {inc ? (
+            <div className="flex w-full shrink-0 flex-wrap items-center gap-2.5 sm:w-auto">
+              <Link href={`/incidents/${inc.id}?tab=investigation`} className="btn btn-primary h-11 flex-1 justify-center rounded-xl px-5 text-[14.5px] font-semibold sm:flex-none"><Sparkles className="size-4" />Investigate incident</Link>
+              <Link href={`/incidents/${inc.id}`} className="btn btn-secondary h-11 flex-1 justify-center rounded-xl px-4 text-[14px] sm:flex-none">Open incident</Link>
+            </div>
+          ) : unknownAll ? <Link href="/system" className="btn btn-secondary h-11 rounded-xl px-4">Open System health</Link> : null}
         </div>
-        {inc && (
-          <div className="flex w-full shrink-0 flex-wrap items-center gap-2.5 sm:w-auto">
-            <Link href={`/incidents/${inc.id}?tab=investigation`} className="btn btn-primary h-11 flex-1 justify-center rounded-xl px-5 text-[14.5px] font-semibold sm:flex-none"><Sparkles className="size-4" />Investigate incident</Link>
-            <Link href={`/incidents/${inc.id}`} className="btn btn-secondary h-11 flex-1 justify-center rounded-xl px-4 text-[14px] sm:flex-none">Open incident</Link>
-          </div>
-        )}
+        {inc && <div className="mt-5 border-t border-line pt-5"><Pipeline inc={inc} evCount={evidence.length} evSources={evBySource.length} inv={invQ.data} /></div>}
       </div>
-      {inc && <div className="mt-5 border-t border-line pt-5"><Pipeline inc={inc} evCount={evidence.length} evSources={evBySource.length} inv={invQ.data} /></div>}
     </section>
   );
 
   const layers: Layer[] = ["entry", "application", "supporting"];
   const phoneMap = (
-    <section className="card p-4" aria-label="Services by layer">
-      <h2 className="text-[16px] font-bold">Services</h2><p className="mb-3 text-[13px] text-muted">Select a service to open its details.</p>
+    <Card title="Services" hint="Select a service to open its details.">
       {layers.map((l) => { const ns = nodes.filter((n) => layerOf(n) === l); return ns.length ? (
-        <div key={l} className="mb-3 last:mb-0"><div className="mb-1.5 text-[12px] font-semibold text-dim">{LAYER_INFO[l].title}</div>
+        <div key={l} className="mb-3 last:mb-0"><div className="t-kicker mb-1.5">{LAYER_INFO[l].title}</div>
           <ul className="space-y-1.5">{ns.map((n) => { const r = roles[n.id]; const word = r === "origin" ? "Failing" : r === "affected" ? "Affected" : n.health === "healthy" ? "Healthy" : n.health === "unknown" ? "No data" : n.health[0].toUpperCase() + n.health.slice(1);
-            return <li key={n.id}><Link href={href(n.id)} className={cn("flex items-center gap-3 rounded-xl border px-3 py-2.5", r === "origin" ? "border-[#f1a0a0] bg-[#fff3f3]" : r === "affected" ? "border-[#efcb86] bg-[#fffaf0]" : "border-line bg-white")}><ServiceIcon node={n} className="size-5 text-accent" /><span className="flex-1 font-semibold">{shortName(n)}</span><span className={cn("text-[13px] font-medium", r === "origin" ? "text-crit" : r === "affected" ? "text-warn" : n.health === "healthy" ? "text-ok" : n.health === "failing" ? "text-crit" : "text-warn")}>{word}</span></Link></li>; })}</ul></div>) : null; })}
-    </section>
+            return <li key={n.id}><Link href={href(n.id)} className={cn("flex items-center gap-3 rounded-xl border px-3 py-2.5", r === "origin" ? "border-[#f1a0a0] bg-[#fff3f3]" : r === "affected" ? "border-[#efcb86] bg-[#fffaf0]" : "border-line bg-surface")}><ServiceIcon node={n} className="size-5 text-accent" /><span className="flex-1 font-semibold">{shortName(n)}</span><span className={cn("text-[13px] font-medium", r === "origin" ? "text-crit" : r === "affected" ? "text-warn" : n.health === "healthy" ? "text-ok" : n.health === "failing" ? "text-crit" : n.health === "unknown" ? "text-dim" : "text-warn")}>{word}</span></Link></li>; })}</ul></div>) : null; })}
+    </Card>
   );
 
   const map = (
-    <section className="card p-4 sm:p-5" aria-label="Service topology">
-      <div className="mb-3 flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
-        <div><h2 className="text-[17px] font-bold">How the system is connected</h2><p className="text-[13px] text-muted">Arrows point from the caller to the service it calls. Select a service to open its details.</p></div>
-        <Legend />
+    <Card title="How services depend on each other" hint="Hover a service to trace its callers and callees. Select one to open it.">
+      <div className="overflow-hidden rounded-xl border border-line">
+        {!topo.data ? <Skeleton className="m-4 h-[400px]" /> : <TopologyMap topology={topo.data} height={460} onSelect={(id) => router.push(href(id))} />}
       </div>
-      {!topo.data ? <Skeleton className="h-[440px]" /> : <div className="overflow-x-auto"><div className="min-w-[640px]"><IncidentMap topology={topo.data} observed={observed} roles={roles} hrefFor={href} /></div></div>}
-    </section>
+      <ul className="t-meta mt-3 flex flex-wrap gap-x-5 gap-y-1" aria-label="Map legend">
+        <li><Status tone="ok">Healthy</Status></li><li><Status tone="warn">Degraded</Status></li><li><Status tone="crit">Failing</Status></li><li><Status tone="neutral">No telemetry</Status></li>
+      </ul>
+    </Card>
+  );
+
+  const healthCard = (
+    <Card title="Service health" hint="One count per service, from the live topology." action={<Link href="/services" className="inline-flex items-center gap-1 text-[13px] font-semibold text-accent hover:underline">Services<ArrowRight className="size-3.5" /></Link>}>
+      {!topo.data ? <Skeleton className="h-44" /> : (
+        <Donut label="Service health" size={150} thickness={20} parts={[
+          { key: "healthy", label: "Healthy", n: count("healthy"), color: C.ok }, { key: "degraded", label: "Degraded", n: count("degraded"), color: C.warn },
+          { key: "failing", label: "Failing", n: count("failing"), color: C.crit }, { key: "unknown", label: "No telemetry", n: count("unknown"), color: C.unknown }]}
+          center={<div><div className="num text-[26px] font-bold leading-none">{nodes.length}</div><div className="t-meta mt-1">services</div></div>} />
+      )}
+      {topo.data && <p className="t-meta mt-3">{topo.data.verified ? "Dependencies verified against traces." : "Some dependencies come from the declared architecture and are not yet seen in traces."}</p>}
+    </Card>
   );
 
   const incidentCard = (
-    <section className="card p-5" aria-label="Incident details">
+    <Card title={inc ? undefined : "Incident"} label="Incident details">
       {!inc ? (
-        <div><h2 className="text-[17px] font-bold">Incident</h2><p className="mt-2 text-[14px] text-muted">{incidents.isLoading ? "Loading…" : "No active incident. TRACE is watching 12 services for anomalies and will open one when an alert fires."}</p></div>
+        <p className="text-[14px] text-muted">{incidents.isLoading ? "Loading…" : incidents.isError ? "Incidents could not be read from the API." : `No active incident. TRACE is watching ${nodes.length || "every"} services and opens one when an alert fires.`}</p>
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2"><SeverityStatus severity={inc.severity} /><span className="id rounded-full bg-tint px-2.5 py-0.5 text-muted">{inc.id}</span><IncidentState status={inc.status} /></div>
@@ -163,7 +186,7 @@ export function CommandCenter() {
             <Row label="Investigation">{invQ.data ? (invQ.data.status === "completed" ? `Completed, ${invQ.data.hypotheses.length} hypotheses` : invQ.data.status === "running" ? "Running" : !invQ.data.ai.available ? "Not started. No AI model is configured, so nothing is simulated." : "Not started") : "Checking…"}</Row>
             <Row label="Verification">{invQ.data?.verification_summary && invQ.data.verification_summary.fact_claims > 0 ? `${invQ.data.verification_summary.verified} of ${invQ.data.verification_summary.fact_claims} claims verified` : "Nothing to verify yet"}</Row>
           </dl>
-          <h3 className="mb-2 mt-5 text-[13px] font-semibold text-muted">What happened (UTC)</h3>
+          <h3 className="t-kicker mb-2 mt-5">What happened (UTC)</h3>
           <ol className="space-y-1.5 text-[13.5px]">
             {[...inc.alerts].sort((a, b) => b.detected_at.localeCompare(a.detected_at)).slice(0, 4).map((a) => (
               <li key={a.id} className="flex gap-3"><span className="num w-11 shrink-0 text-muted">{fmtTime(a.detected_at).slice(0, 5)}</span><span className="min-w-0 truncate" title={a.description ?? ""}>{a.description ?? `${byId[a.service]?.label ?? a.service}: ${a.metric.replace(/_/g, " ")} alert`}</span></li>))}
@@ -171,26 +194,30 @@ export function CommandCenter() {
           </ol>
         </>
       )}
-    </section>
+    </Card>
   );
 
   const others = (
-    <section className="card p-5" aria-label="Active incidents">
-      <div className="mb-2 flex items-center justify-between"><h2 className="text-[17px] font-bold">Active incidents <span className="font-medium text-dim">{active.length}</span></h2><Link href="/incidents" className="flex items-center gap-1 text-[13px] font-semibold text-accent hover:underline">All incidents<ArrowRight className="size-3.5" /></Link></div>
-      {!incidents.data ? <Skeleton className="h-32" /> : !active.length ? <p className="text-[14px] text-muted">Nothing is open.</p> : (
+    <Card title={<>Active incidents <span className="num font-medium text-dim">{active.length}</span></>} label="Active incidents" action={<Link href="/incidents" className="inline-flex items-center gap-1 text-[13px] font-semibold text-accent hover:underline">All incidents<ArrowRight className="size-3.5" /></Link>}>
+      {!incidents.data ? (incidents.isError ? <p className="text-[14px] text-dim">Unavailable: incidents could not be read.</p> : <Skeleton className="h-32" />) : !active.length ? <p className="text-[14px] text-muted">Nothing is open.</p> : (
         <ul className="divide-y divide-line">{active.slice(0, 6).map((i) => (
-          <li key={i.id}><button type="button" aria-pressed={i.id === incId} onClick={() => set(i.id === active[0]?.id ? null : i.id)} className={cn("flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left hover:bg-tint", i.id === incId && "bg-accent-soft")}>
+          <li key={i.id}><button type="button" aria-pressed={i.id === incId} onClick={() => set(i.id === active[0]?.id ? null : i.id)} className={cn("flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left hover:bg-tint", i.id === incId && "bg-mint")}>
             <span className={cn("h-9 w-1 shrink-0 rounded", SEV_BAR[i.severity])} /><span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-semibold">{i.title}</span><span className="text-[12.5px] text-dim"><span className="id">{i.id}</span> · {ago(i.first_detected_at)}</span></span>
-            {i.id === incId && <span className="text-[12px] font-semibold text-accent">On the map</span>}</button></li>))}</ul>)}
-      <p className="mt-3 text-[12.5px] text-dim">Choose an incident to see it on the map.</p>
-    </section>
+            {i.id === incId && <span className="text-[12px] font-semibold text-accent">Shown</span>}</button></li>))}</ul>)}
+      {active.length > 1 && <p className="t-meta mt-3">Choose an incident to see its details.</p>}
+    </Card>
   );
 
   return (
-    <div className="space-y-4 bg-bg p-4 lg:p-6">
+    <div className="space-y-4">
+      <PageHead title="Overview" lede="Service health, open incidents and how services depend on each other, from live telemetry." actions={<AlertBell />} />
+      {kpis}
       {hero}
       {phone ? phoneMap : map}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">{incidentCard}{others}</div>
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">{incidentCard}{others}</div>
+      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">{healthCard}<SourcesCard /><ActivityFeed /></div>
+      <KeyMetrics minutes={60} />
+      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2"><ExperimentsFeed /><RecoveryCard incidents={all} loading={incidents.isLoading} /></div>
     </div>
   );
 }

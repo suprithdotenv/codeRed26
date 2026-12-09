@@ -2,19 +2,43 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { use, useState } from "react";
-import { FlaskConical } from "lucide-react";
-import { EvidenceExplorer } from "@/components/domain/evidence";
+import { FlaskConical, ListOrdered } from "lucide-react";
+import { CopyId, EvidenceExplorer } from "@/components/domain/evidence";
 import { InvestigationWorkspace } from "@/components/domain/investigation";
 import { DecisionPanel, RecoveryPanel, RemediationPanel } from "@/components/domain/response";
-import { IncidentState, Notice, PageHead, Problem, Section, SeverityStatus, Skeleton, Tabs } from "@/components/ui/primitives";
+import { Card, Empty, IncidentState, Notice, PageHead, Problem, Section, SeverityStatus, Skeleton, Tabs } from "@/components/ui/primitives";
 import { StepTrack, type Step } from "@/components/ui/thread";
 import { api } from "@/lib/api";
-import { useAdminExperiments, useDecisions, useEvidence, useIncident, useIncidentMutation, useInvestigation, useRecovery, useRemediations } from "@/lib/hooks";
+import { useAdminExperiments, useDecisions, useEvidence, useIncident, useIncidentMutation, useInvestigation, useRecovery, useRemediations, useTimeline } from "@/lib/hooks";
 import { isActive } from "@/lib/incident";
 import type { Alert, IncidentDetail } from "@/lib/types";
-import { fmtNum, fmtTime, span } from "@/lib/utils";
+import { ago, cn, fmtNum, fmtTime, span } from "@/lib/utils";
 
-type Tab = "summary" | "evidence" | "investigation" | "response";
+type Tab = "summary" | "timeline" | "evidence" | "investigation" | "response";
+const KIND_DOT: Record<string, string> = { alert: "bg-crit", metric: "bg-accent", log: "bg-evid", trace: "bg-ai", event: "bg-warn-bright" };
+
+/** Everything stored for the incident in time order, from /incidents/{id}/timeline. Nothing is generated here. */
+function Timeline({ id }: { id: string }) {
+  const t = useTimeline(id);
+  if (t.isError) return <Problem title="Could not load the timeline" error={t.error} />;
+  if (!t.data) return <Skeleton className="h-64" />;
+  const items = [...t.data.items].sort((a, b) => a.at.localeCompare(b.at));
+  if (!items.length) return <Empty icon={ListOrdered} title="Nothing on the timeline yet">Alerts and collected evidence appear here as they are stored.</Empty>;
+  return (
+    <Card title="Timeline (UTC)" hint={`${items.length} stored events, oldest first`}>
+      <ol className="relative space-y-4 border-l-2 border-line pl-5">
+        {items.map((e, n) => (
+          <li key={`${e.at}${n}`} className="relative">
+            <span className={cn("absolute -left-[27px] top-1.5 size-3 rounded-full ring-4 ring-surface", KIND_DOT[e.kind] ?? "bg-line-strong")} />
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-dim"><span className="num text-muted">{fmtTime(e.at, true)}</span><span>{ago(e.at)}</span><span className="rounded-full bg-tint px-2 py-0.5 font-semibold capitalize text-muted">{e.kind}</span><span>{e.source}</span>{e.service && <Link href={`/services/${e.service}`} className="font-medium text-accent hover:underline">{e.service}</Link>}</div>
+            <div className="mt-1 text-[14px] font-semibold">{e.title}</div>
+            {e.content && <p className="mt-0.5 line-clamp-3 whitespace-pre-line break-words text-[13px] text-muted">{e.content}</p>}
+            {e.evidence_id && <div className="mt-1 flex items-center gap-2 text-[12.5px]"><Link href={`/incidents/${id}?tab=evidence`} className="id text-evid hover:underline">{e.evidence_id}</Link><CopyId id={e.evidence_id} /></div>}
+          </li>))}
+      </ol>
+    </Card>
+  );
+}
 const ROLE = { origin: "Likely origin", downstream_symptom: "Downstream symptom", independent: "Independent" } as const;
 const TRIGGER = (a: Alert) => (a.trigger === "critical_rule" ? `Rule${a.rule ? `: ${a.rule}` : ""}` : a.trigger === "statistical" ? "Unusual compared with the last hour" : "Reported manually");
 
@@ -45,7 +69,7 @@ export default function IncidentPage({ params }: { params: Promise<{ id: string 
   const router = useRouter();
   const path = usePathname();
   const sp = useSearchParams();
-  const tab = (["summary", "evidence", "investigation", "response"].includes(sp.get("tab") ?? "") ? sp.get("tab") : "summary") as Tab;
+  const tab = (["summary", "timeline", "evidence", "investigation", "response"].includes(sp.get("tab") ?? "") ? sp.get("tab") : "summary") as Tab;
   const setTab = (t: Tab) => router.replace(`${path}?tab=${t}`, { scroll: false });
 
   const inc = useIncident(id);
@@ -92,36 +116,44 @@ export default function IncidentPage({ params }: { params: Promise<{ id: string 
         meta={<span className="inline-flex flex-wrap items-center gap-x-4 gap-y-1"><span className="id">{i.id}</span><SeverityStatus severity={i.severity} /><IncidentState status={i.status} /><span>{i.source === "manual" ? "Reported manually" : "Detected automatically"} at {fmtTime(i.first_detected_at, true)}</span></span>}
         title={i.title} actions={primary} />
 
-      <div className="mb-10"><StepTrack label="Incident progress" steps={stages} /></div>
+      <div className="card mb-6 px-5 py-5"><StepTrack label="Incident progress" steps={stages} /></div>
 
       <Tabs label="Incident sections" value={tab} onChange={setTab} tabs={[
-        { id: "summary", label: "Summary" }, { id: "evidence", label: "Evidence", count: ev.data?.evidence.length },
+        { id: "summary", label: "Summary" }, { id: "timeline", label: "Timeline" }, { id: "evidence", label: "Evidence", count: ev.data?.evidence.length },
         { id: "investigation", label: "Investigation" }, { id: "response", label: "Response" }]} />
 
-      <div className="pt-8">
+      <div className="pt-6">
         {tab === "summary" && (
           <>
-            <p className="max-w-3xl text-[16px] leading-relaxed">{i.basic_summary}</p>
-            <p className="t-meta mt-2">Written from the stored alerts and the dependency map. It does not use AI.</p>
-            <dl className="mt-7 grid max-w-3xl gap-x-10 gap-y-5 sm:grid-cols-2">
+            <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+            <Card title="Summary" hint="Written from the stored alerts and the dependency map. It does not use AI.">
+            <p className="text-[15.5px] leading-relaxed">{i.basic_summary}</p>
+            </Card>
+            <Card title="Where">
+            <dl className="grid gap-y-4">
               <div><dt className="text-[13px] text-dim">Likely origin</dt><dd className="mt-1"><Link href={`/services?s=${i.service}`} className="text-[15px] font-medium hover:text-accent">{i.service}</Link></dd></div>
               <div><dt className="text-[13px] text-dim">Affected downstream</dt><dd className="mt-1 flex flex-wrap gap-1.5">{i.downstream_affected.length ? i.downstream_affected.map((s) => <Link key={s} href={`/services?s=${s}`} className="rounded-md bg-warn-soft px-2 py-0.5 text-[13px] text-warn hover:underline">{s}</Link>) : <span className="text-[14px] text-dim">None found</span>}</dd></div>
+              <div><dt className="text-[13px] text-dim">Alerts · open for</dt><dd className="num mt-1 text-[14px]">{i.alert_count} · {span(i.first_detected_at, isActive(i) ? null : i.last_updated_at)}</dd></div>
+              <div><dt className="text-[13px] text-dim">Recovery</dt><dd className="mt-1 text-[14px] capitalize">{i.recovery_status.replace(/_/g, " ")}</dd></div>
             </dl>
-            {linked.length > 0 && <div className="mt-8 max-w-3xl"><Notice tone="accent" icon={FlaskConical}>
+            </Card>
+            </div>
+            {linked.length > 0 && <div className="mt-4"><Notice tone="accent" icon={FlaskConical}>
               <span className="font-medium text-fg">{linked.length === 1 ? "A planned experiment" : `${linked.length} planned experiments`} ran while this incident was open.</span> Some of its alerts may come from those tests rather than a real outage.{" "}
               <Link href="/admin?tab=history" className="text-accent hover:underline">See them in the control center</Link>
               <details className="mt-2"><summary className="cursor-pointer text-[13px] text-accent">Which ones</summary>
                 <ul className="mt-1.5 space-y-0.5 text-[13.5px]">{linked.map((e) => <li key={e.id}><span className="id">{e.id}</span> {e.label.toLowerCase()} on {e.target}</li>)}</ul></details></Notice></div>}
-            <Section title="Alerts in this incident" hint={`${i.alerts.length} grouped here`} className="mt-12"><Alerts alerts={i.alerts} /></Section>
+            <Section plain={false} title="Alerts in this incident" hint={`${i.alerts.length} grouped here`} className="mt-4"><Alerts alerts={i.alerts} /></Section>
           </>
         )}
+        {tab === "timeline" && <Timeline id={id} />}
         {tab === "evidence" && <EvidenceExplorer incidentId={id} cited={cited} />}
         {tab === "investigation" && <InvestigationWorkspace id={id} />}
         {tab === "response" && (
-          <div className="space-y-12">
-            <Section title="Your decision"><DecisionPanel id={id} current={i.engineer_decision} decisions={dec.data} hasDiagnosis={iv?.status === "completed"} /></Section>
-            <Section title="Proposed fix"><RemediationPanel id={id} items={rem.data} decided={decided} /></Section>
-            <Section title="Recovery check" hint="Checked against the normal range learned before the incident."><RecoveryPanel id={id} rec={rec.data} /></Section>
+          <div className="space-y-4">
+            <Section plain={false} title="Your decision"><DecisionPanel id={id} current={i.engineer_decision} decisions={dec.data} hasDiagnosis={iv?.status === "completed"} /></Section>
+            <Section plain={false} title="Proposed fix"><RemediationPanel id={id} items={rem.data} decided={decided} /></Section>
+            <Section plain={false} title="Recovery check" hint="Checked against the normal range learned before the incident."><RecoveryPanel id={id} rec={rec.data} /></Section>
           </div>
         )}
       </div>

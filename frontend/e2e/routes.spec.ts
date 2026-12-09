@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { apiJson, noHorizontalOverflow, settle, watch } from "./helpers";
 
-const ROUTES = ["/", "/overview", "/incidents", "/investigations", "/evidence", "/services", "/admin", "/monitoring", "/architecture", "/evaluations", "/settings"];
+const ROUTES = ["/", "/overview", "/incidents", "/investigations", "/evidence", "/services", "/admin", "/monitoring", "/architecture", "/evaluations", "/settings", "/system"];
 
 for (const route of ROUTES) {
   test(`route ${route}: renders, no console/API errors, no horizontal overflow`, async ({ page }) => {

@@ -20,23 +20,23 @@ export default function SettingsPage() {
   return (
     <>
       <PageHead title="Settings" lede="A read-only view of how this TRACE instance is configured. Secrets are never shown here." />
-      <div className="grid gap-12 lg:grid-cols-2">
-        <Section title="Environment"><dl className="divide-y divide-line border-y border-line">
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <Section plain={false} title="Environment"><dl className="divide-y divide-line">
           {row("Application", data?.application ?? "—")}{row("Environment", data?.environment ?? "—")}{row("Checks every", data ? `${data.worker.interval_seconds} seconds` : "—")}</dl></Section>
-        <Section title="AI model"><dl className="divide-y divide-line border-y border-line">
+        <Section plain={false} title="AI model"><dl className="divide-y divide-line">
           {row("Status", ai.data ? <Status tone={ai.data.available ? "ok" : "warn"}>{ai.data.available ? "Configured" : "Not configured"}</Status> : "—")}
           {row("Model", ai.data?.model ?? "Not set")}{row("Rounds and budget", ai.data ? `${ai.data.max_rounds} rounds, ${ai.data.token_budget.toLocaleString()} tokens` : "—")}</dl>
           {ai.data && !ai.data.available && <p className="t-meta mt-2">{ai.data.detail}. The key is read from .env on the server and never sent to the browser.</p>}</Section>
       </div>
-      <Section title="Telemetry sources" className="mt-12">
+      <Section plain={false} title="Telemetry sources" className="mt-4">
         {!data ? <Skeleton className="h-32" /> : (
-          <ul className="divide-y divide-line border-y border-line">{data.sources.map((s) => (
+          <ul className="divide-y divide-line">{data.sources.map((s) => (
             <li key={s.source} className="grid grid-cols-[120px_130px_minmax(0,1fr)_auto] items-center gap-x-4 py-3 text-[14px]">
               <span className="font-medium capitalize">{s.source}</span><SourceStatus state={s.state} /><span className="truncate text-muted" title={s.detail}>{s.detail}</span>
               <span className="num t-meta">{s.latency_ms != null ? `${s.latency_ms} ms` : ""}</span></li>))}</ul>
         )}
       </Section>
-      <details className="mt-12 border-t border-line pt-5">
+      <details className="card mt-4 px-5 py-4">
         <summary className="cursor-pointer text-[14px] font-medium">Open team decisions</summary>
         <ul className="mt-3 divide-y divide-line">{OPEN.map(([t, d]) => <li key={t} className="py-3 text-[14px]"><div className="font-medium">{t}</div><div className="text-muted">{d}</div></li>)}</ul>
       </details>

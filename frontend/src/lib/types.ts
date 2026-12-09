@@ -240,3 +240,19 @@ export interface ClusterOverview {
 }
 export interface AdminStatus { chaos_enabled: boolean; active_experiment: string | null; write_path: string; note: string | null }
 export interface AuditRow { id: number; at: string; experiment_id: string | null; actor: string; action: string; outcome: string; detail: Record<string, unknown> }
+
+/* ---------------------------------------------------------------- Telemetry (mirrors backend/app/telemetry/schemas.py) */
+export type TelemetrySource = "pipeline" | "prometheus" | "otel-collector" | "loki" | "jaeger" | "kubernetes" | "k8s-events";
+export interface TelemetryCheck { name: string; state: SourceState; detail: string; value: number | null; latency_ms: number | null; informational: boolean }
+export interface TelemetrySourceHealth { source: TelemetrySource; state: SourceState; endpoint: string | null; checks: TelemetryCheck[] }
+export type Coverage = "ok" | "missing" | "expected_missing" | "unknown";
+export interface ServiceCoverage { service: string; container_metrics: Coverage; pod_state: Coverage; span_metrics: Coverage; traces: Coverage; logs: Coverage; notes: string[] }
+export interface TelemetryHealthReport { generated_at: string; overall: SourceState; problems: string[]; sources: TelemetrySourceHealth[]; services: ServiceCoverage[] }
+export interface DeploymentState { name: string; desired: number; ready: number; available: number; updated: number; images: string[]; healthy: boolean; revision: string | null; conditions: string[] }
+export interface PodState { name: string; service: string; phase: string; ready: boolean; restarts: number; waiting_reason: string | null; last_termination_reason: string | null; last_termination_at: string | null; started_at: string | null; node: string | null }
+export interface EventSummary { at: string; type: string; reason: string; object: string; service: string | null; message: string; count: number }
+export interface WorkloadsReport {
+  generated_at: string; namespace: string; state: SourceState; detail: string;
+  nodes: { name: string; ready: boolean; kubelet_version: string | null }[]; deployments: DeploymentState[]; pods: PodState[]; warning_events: EventSummary[];
+}
+export interface ApiHealth { status: string; time: string }

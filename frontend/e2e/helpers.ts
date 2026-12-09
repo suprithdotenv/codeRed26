@@ -28,3 +28,18 @@ export async function apiJson<T = any>(path: string): Promise<T> {
   if (!r.ok) throw new Error(`${path} -> ${r.status}`);
   return r.json() as Promise<T>;
 }
+
+/** Follows a page link in the sidebar, the only navigation: on a desktop the fixed sidebar (expanding it and its category
+ *  as needed), on a phone the drawer behind the menu button. */
+export async function goVia(page: Page, category: string, label: string) {
+  const menu = page.getByRole("button", { name: "Open navigation" });
+  const mobile = await menu.isVisible();
+  if (mobile) await menu.click();
+  const nav = mobile ? page.getByRole("dialog", { name: "Navigation" }) : page.getByRole("complementary", { name: "Sidebar" });
+  const link = nav.getByRole("link", { name: label, exact: true });
+  if (!(await link.isVisible())) {
+    if ((await nav.getAttribute("data-state")) === "icons") await nav.getByRole("button", { name: category, exact: true }).click();
+    else await nav.getByRole("button", { name: category.toUpperCase() }).click();
+  }
+  await link.click();
+}

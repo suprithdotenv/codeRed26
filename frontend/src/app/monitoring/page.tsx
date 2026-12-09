@@ -37,13 +37,13 @@ export default function MonitoringPage() {
       {mon.error && <div className="mb-6"><Problem title="Monitoring data unavailable" error={mon.error} /></div>}
       {mon.data?.problems.length ? <div className="mb-6"><Notice>Prometheus reported problems: {mon.data.problems.join("; ")}</Notice></div> : null}
 
-      <Section title="All services" hint="Select a cell to see its history below.">
+      <Section plain={false} title="All services" hint="Select a cell to see its history below.">
         {!mon.data ? <Skeleton className="h-72" /> : (
-          <div className="overflow-x-auto border-y border-line">
+          <div className="overflow-x-auto">
             <table className="tbl min-w-[760px]">
               <thead><tr><th>Service</th>{COLS.map((c) => <th key={c} className="text-right">{label(c)}</th>)}</tr></thead>
               <tbody className="[&>tr>td]:align-middle">{mon.data.services.map((s) => (
-                <tr key={s.service} className={cn(s.service === service && "bg-surface")}>
+                <tr key={s.service} className={cn(s.service === service && "bg-mint")}>
                   <td className="whitespace-nowrap font-medium"><button className="hover:text-accent" onClick={() => setService(s.service)}>{s.label}</button>{!s.traced && <span className="t-meta ml-2" title="No spans from this service, so error rate, latency and traffic are not available">not traced</span>}</td>
                   {COLS.map((c) => {
                     const cell = s.metrics[c];
@@ -64,7 +64,7 @@ export default function MonitoringPage() {
         )}
       </Section>
 
-      <Section title={`${service}, ${label(metric).toLowerCase()}`} className="mt-12"
+      <Section plain={false} title={`${service}, ${label(metric).toLowerCase()}`} className="mt-4"
         action={<div className="flex flex-wrap gap-2">
           <select aria-label="Service" className="input w-auto" value={service} onChange={(e) => setService(e.target.value)}>{(mon.data?.services ?? []).map((s) => <option key={s.service} value={s.service}>{s.service}</option>)}</select>
           <select aria-label="Metric" className="input w-auto" value={metric} onChange={(e) => setMetric(e.target.value)}>{Object.entries(mon.data?.metrics ?? {}).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></div>}>
@@ -81,7 +81,7 @@ export default function MonitoringPage() {
           <div>
             <h3 className="t-h2 mb-2.5">Why it looks this way</h3>
             {!sg ? <p className="text-[14px] text-muted">{series.data?.reason ?? "Loading"}</p> : (
-              <dl className="divide-y divide-line border-y border-line text-[14px]">
+              <dl className="divide-y divide-line text-[14px]">
                 {[["Distance from normal", sg.z != null ? `${fmtNum(Math.abs(sg.z), 1)} (flagged above 3.5)` : "not enough data"], ["Trend confirmed", sg.ewma_confirmed == null ? "not applicable" : sg.ewma_confirmed ? "Yes" : "No"],
                   ["Unusual checks in a row", `${sg.consecutive} of 3`], ["Enough traffic to judge", sg.traffic_ok == null ? "not applicable" : sg.traffic_ok ? "Yes" : "No, below 0.2 requests a second"],
                   ["Normal range", series.data?.band ? `${fmtNum(Math.max(0, series.data.band.low), 2)} to ${fmtNum(series.data.band.high, 2)} ${series.data.unit}` : "still learning"]].map(([k, v]) => (
@@ -94,7 +94,7 @@ export default function MonitoringPage() {
         {series.data && <details className="mt-4 text-[13px]"><summary className="cursor-pointer text-accent">The query behind this chart</summary><code className="id mt-2 block break-all rounded-lg bg-tint p-3">{series.data.query}</code></details>}
       </Section>
 
-      <details className="mt-12 border-t border-line pt-5 text-[14px]">
+      <details className="card mt-4 px-5 py-4 text-[14px]">
         <summary className="cursor-pointer font-medium">How detection works</summary>
         <div className="mt-5 grid gap-10 lg:grid-cols-2">
           <div className="space-y-3 text-muted">

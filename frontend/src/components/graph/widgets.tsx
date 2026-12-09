@@ -56,7 +56,7 @@ export function RateTile({ minutes }: { minutes: number }) {
   const d = ts.data; const pts = d?.points ?? [];
   return (
     <div className="card flex items-center gap-4 px-4 py-1.5" title="Server spans per second across every service, from Prometheus span metrics">
-      <div className="h-10 min-w-0 flex-1"><MiniArea points={pts} color="#8250e6" height={40} /></div>
+      <div className="h-10 min-w-0 flex-1"><MiniArea points={pts} color="#21a29d" height={40} /></div>
       <div className="shrink-0 text-right leading-tight">
         {!d ? <Skeleton className="h-6 w-24" /> : d.current === null ? <div className="text-[14px] text-muted">No data</div> : <div className="num text-[17px] font-bold text-fg">{fmtNum(d.current, 1)} <span className="text-[13px] font-semibold text-muted">spans/sec</span></div>}
         <Delta now={d?.current ?? null} base={d?.baseline ?? null} goodWhen="neutral" />
@@ -119,8 +119,8 @@ export function KeyMetrics({ minutes }: { minutes: number }) {
       <div className="mb-2.5 flex items-center justify-between"><h2 className="flex items-center gap-2 text-[15px] font-bold"><BarChart3 className="size-[18px] text-accent" />Key Metrics</h2>
         <span className="text-[12px] text-dim">All services · live from Prometheus</span></div>
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-        <KeyCard label="Span rate" value={none(rate.data) ? "—" : fmtNum(cur(rate.data?.current), 1)} unit="/sec" delta={<Delta now={cur(rate.data?.current)} base={cur(rate.data?.baseline)} goodWhen="neutral" />} points={rate.data?.points ?? []} color="#8250e6" />
-        <KeyCard label="P95 latency" value={none(lat.data) ? "—" : fmtNum(cur(lat.data?.current), 0)} unit="ms" delta={<Delta now={cur(lat.data?.current)} base={cur(lat.data?.baseline)} goodWhen="down" />} points={lat.data?.points ?? []} color="#3b82f6" />
+        <KeyCard label="Span rate" value={none(rate.data) ? "—" : fmtNum(cur(rate.data?.current), 1)} unit="/sec" delta={<Delta now={cur(rate.data?.current)} base={cur(rate.data?.baseline)} goodWhen="neutral" />} points={rate.data?.points ?? []} color="#21a29d" />
+        <KeyCard label="P95 latency" value={none(lat.data) ? "—" : fmtNum(cur(lat.data?.current), 0)} unit="ms" delta={<Delta now={cur(lat.data?.current)} base={cur(lat.data?.baseline)} goodWhen="down" />} points={lat.data?.points ?? []} color="#0e7570" />
         <KeyCard label="Availability" hint="100 minus the error rate" value={none(err.data) || err.data?.current == null ? "—" : fmtNum(100 - err.data.current, 2)} unit="%" delta={null} points={avail} color="#22b573" />
         <KeyCard label="Error rate" value={none(err.data) ? "—" : fmtNum(cur(err.data?.current), 2)} unit="%" delta={<Delta now={cur(err.data?.current)} base={cur(err.data?.baseline) ?? 0} goodWhen="down" />} points={err.data?.points ?? []} color="#ef4444" />
       </div>

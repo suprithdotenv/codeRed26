@@ -30,6 +30,10 @@ export const useRemediations = (id: string) => useQuery({ queryKey: ["rem", id],
 export const useDecisions = (id: string) => useQuery({ queryKey: ["decisions", id], queryFn: () => api.decisions(id), refetchInterval: POLL });
 export const useRecovery = (id: string) => useQuery({ queryKey: ["recovery", id], queryFn: () => api.recovery(id), refetchInterval: 10_000 });
 export const useEvaluations = () => useQuery({ queryKey: ["evals"], queryFn: api.evaluations });
+export const useApiHealth = () => useQuery({ queryKey: ["api-health"], queryFn: api.health, refetchInterval: 30_000 });
+/** The server caches this report for 10 s and it runs about 20 real queries, so it is polled slowly. */
+export const useTelemetryHealth = () => useQuery({ queryKey: ["telemetry-health"], queryFn: () => api.telemetryHealth(), refetchInterval: 30_000 });
+export const useWorkloads = () => useQuery({ queryKey: ["workloads"], queryFn: api.workloads, refetchInterval: 30_000 });
 
 /** Mutation that refreshes every incident-scoped query afterwards. */
 export function useIncidentMutation<A>(id: string, fn: (a: A) => Promise<unknown>) {

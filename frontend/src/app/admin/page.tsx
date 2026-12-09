@@ -2,9 +2,10 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { Loader2, ShieldAlert } from "lucide-react";
+import { FlaskConical, Loader2, Radar, ShieldAlert, ShieldCheck, Undo2 } from "lucide-react";
 import { Modal } from "@/components/ui/overlay";
-import { Empty, Notice, PageHead, Problem, Section, Sheet, Skeleton, Status, Tabs, Tag, type Tone } from "@/components/ui/primitives";
+import { Card, DistributionBar, Empty, Notice, PageHead, Problem, Section, Sheet, Skeleton, StatTile, Status, Tabs, Tag, type Tone } from "@/components/ui/primitives";
+import { C } from "@/lib/palette";
 import { Rail, RailItem, StepTrack, type Step } from "@/components/ui/thread";
 import { api, ApiError } from "@/lib/api";
 import { useAdminAudit, useAdminCluster, useAdminExperiments, useAdminMutation, useAdminScenarios, useAdminStatus } from "@/lib/hooks";
@@ -51,10 +52,12 @@ export default function AdminPage() {
   const enabled = status.data?.chaos_enabled === true;
   const d = cluster.data;
   const healthy = d?.services.filter((s) => s.state === "healthy").length ?? 0;
+  const items = hist.data?.items ?? [];
+  const ran = items.filter((e) => e.started_at);
 
   return (
     <>
-      <PageHead title="Control center"
+      <PageHead title="Experiments"
         lede="Run a predefined, reversible fault against one healthy service, watch TRACE detect it, then restore the cluster. Nothing here accepts commands or YAML."
         meta={d ? <span className="inline-flex flex-wrap items-center gap-x-4 gap-y-1">
           <Status tone={d.nodes.every((n) => n.ready) ? "ok" : "crit"}>{d.nodes.filter((n) => n.ready).length} of {d.nodes.length} {d.nodes.length === 1 ? "node" : "nodes"} ready</Status>
@@ -65,10 +68,17 @@ export default function AdminPage() {
       {status.data && !enabled && <div className="mb-6"><Notice icon={ShieldAlert}>{status.data.note} The cluster and history stay visible. Turn injection on in the backend with <span className="id">TRACE_CHAOS_ENABLED=true</span>.</Notice></div>}
       {active && tab !== "run" && <div className="mb-6"><Notice tone="warn"><b className="font-medium text-fg">{active.id} is {active.status.replace("_", " ")}.</b>{" "}<button className="text-accent hover:underline" onClick={() => setTab("run")}>Go to the live run</button></Notice></div>}
 
+      <section aria-label="Experiment figures" className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatTile dark icon={FlaskConical} label="Experiments run" value={hist.data ? ran.length : "—"} sub={hist.data ? `${items.length} recorded, ${items.length - ran.length} never started` : " "} loading={hist.isLoading} />
+        <StatTile icon={Radar} tone="accent" label="Detected by TRACE" value={hist.data ? ran.filter((e) => e.detection.detected).length : "—"} sub={hist.data ? `${ran.filter((e) => e.detection.detected_new).length} with a new alert` : " "} loading={hist.isLoading} />
+        <StatTile icon={Undo2} tone="ok" label="Rolled back" value={hist.data ? items.filter((e) => e.rollback_status === "done").length : "—"} sub={hist.data ? `${items.filter((e) => e.status === "rollback_failed").length} rollback failures` : " "} loading={hist.isLoading} />
+        <StatTile icon={ShieldCheck} tone="ok" label="Recovery verified" value={hist.data ? items.filter((e) => e.recovery_status === "verified").length : "—"} sub={hist.data ? `${items.filter((e) => e.recovery_status === "unverified").length} not verified` : " "} loading={hist.isLoading} />
+      </section>
+
       <Tabs label="Control center sections" value={tab} onChange={setTab} tabs={[
         { id: "run", label: active ? "Live run" : "Run an experiment" }, { id: "history", label: "History", count: hist.data?.items.length },
         { id: "cluster", label: "Cluster" }, { id: "audit", label: "Audit log" }]} />
-      <div className="pt-8">
+      <div className="pt-6">
         {tab === "run" && (active ? <LiveRun exp={active} /> : (
           <>
             <Configure scenarios={scen.data?.scenarios} loading={scen.isLoading} error={scen.error} enabled={enabled} services={d?.services} />
@@ -106,7 +116,7 @@ function LiveRun({ exp }: { exp: Experiment }) {
   const o = outcome(exp);
   const seen = exp.detection.alerts.filter((a) => !a.side_effect);
   return (
-    <div className="space-y-10">
+    <div className="space-y-4">
       <Sheet className={cn("p-6 sm:p-8", stuck && "border-crit/40")}>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -132,15 +142,15 @@ function LiveRun({ exp }: { exp: Experiment }) {
         {(stop.error || rb.error) && <p role="alert" className="mt-4 text-[13.5px] text-crit">{msg(stop.error ?? rb.error)}</p>}
       </Sheet>
 
-      <div className="grid gap-10 lg:grid-cols-2">
-        <Section title="What TRACE has noticed" hint="Read live from stored alerts. Nothing is simulated.">
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <Section plain={false} title="What TRACE has noticed" hint="Read live from stored alerts. Nothing is simulated.">
           {seen.length ? <ul className="divide-y divide-line border-y border-line">{seen.map((a, i) => (
             <li key={i} className="flex items-baseline justify-between gap-4 py-3 text-[14px]">
               <span><Link href={`/incidents/${a.incident_id}`} className="id text-accent hover:underline">{a.incident_id}</Link> <span className="font-medium">{a.service}</span> <span className="text-muted">{a.metric}</span></span>
               <span className="num shrink-0 text-muted">{a.kind === "new" ? "new" : "re-fired"} after {a.delay_s} s</span></li>))}</ul>
             : <p className="text-[14px] text-muted">TRACE has not raised an alert yet. Detection normally takes one to two minutes, because it needs three unusual checks in a row.</p>}
         </Section>
-        <Section title="What has happened" hint="Each step the controller took."><Rail>{exp.steps.slice(-6).map((s, i, arr) => <RailItem key={i} state={i === arr.length - 1 && exp.status !== "completed" ? "current" : "done"}><div className="text-[14px]">{tidy(s.msg)}</div><div className="t-meta num">{fmtTime(s.t)}</div></RailItem>)}</Rail></Section>
+        <Section plain={false} title="What has happened" hint="Each step the controller took."><Rail>{exp.steps.slice(-6).map((s, i, arr) => <RailItem key={i} state={i === arr.length - 1 && exp.status !== "completed" ? "current" : "done"}><div className="text-[14px]">{tidy(s.msg)}</div><div className="t-meta num">{fmtTime(s.t)}</div></RailItem>)}</Rail></Section>
       </div>
     </div>
   );
@@ -153,14 +163,14 @@ function Configure({ scenarios, loading, error, enabled, services }: { scenarios
   if (error) return <Problem error={error} />;
   if (loading || !scenarios) return <Skeleton className="h-80" />;
   return (
-    <div className="grid gap-10 lg:grid-cols-[300px_minmax(0,1fr)]">
+    <div className="grid items-start gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
       <div>
         <h2 className="t-h2 mb-3">1. Choose a fault</h2>
-        <div role="radiogroup" aria-label="Fault scenario" className="divide-y divide-line border-y border-line">
+        <div role="radiogroup" aria-label="Fault scenario" className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
           {scenarios.map((s) => (
             <button key={s.id} role="radio" aria-checked={s.id === sid} onClick={() => setSid(s.id)}
-              className={cn("block w-full px-3 py-3 text-left transition-colors", s.id === sid ? "bg-surface" : "hover:bg-tint")}>
-              <span className="flex items-center gap-2 text-[14.5px] font-medium"><span className={cn("size-2 rounded-full", s.id === sid ? "bg-accent" : "bg-line-strong")} />{s.label}</span>
+              className={cn("card block w-full px-4 py-3 text-left transition-shadow hover:shadow-lift", s.id === sid && "border-aqua ring-2 ring-aqua/30")}>
+              <span className="flex items-center gap-2 text-[14.5px] font-semibold"><span className={cn("size-2.5 rounded-full", s.id === sid ? "bg-accent" : "bg-line-strong")} />{s.label}</span>
               <span className="mt-0.5 block pl-4 text-[13px] text-muted">{s.summary}</span>
             </button>))}
         </div>
@@ -190,7 +200,7 @@ function ScenarioForm({ sc, enabled, services }: { sc: ScenarioDef; enabled: boo
   return (
     <div>
       <h2 className="t-h2 mb-3">2. Set it up</h2>
-      <Sheet className="p-6">
+      <Sheet className="p-5 sm:p-6">
         <div className="grid gap-5 sm:grid-cols-2">
           <label className="block"><span className="field-label">Target service</span>
             <select aria-label="Target service" className="input" value={target} onChange={(e) => setTarget(e.target.value)}>{sc.targets.map((t) => <option key={t}>{t}</option>)}</select>
@@ -246,8 +256,8 @@ function LastResult({ last, onHistory }: { last?: Experiment; onHistory: () => v
   if (!last) return null;
   const o = outcome(last);
   return (
-    <Section title="Last experiment" className="mt-14" action={<button onClick={onHistory} className="text-[13.5px] text-accent hover:underline">All history</button>}>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-2 border-y border-line py-4">
+    <Section plain={false} title="Last experiment" className="mt-4" action={<button onClick={onHistory} className="text-[13.5px] font-semibold text-accent hover:underline">All history</button>}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-2">
         <div><div className="text-[15px] font-medium">{last.label} on {last.target}</div><div className="t-meta"><span className="id">{last.id}</span>, {last.started_at ? fmtTime(last.started_at, true) : "not started"}, ran {fmtDur(last.actual_duration_s)}</div></div>
         <div className="text-[14px]"><div><Status tone={o.tone}>{o.text}</Status></div><div className="mt-0.5 text-muted">{detectionLine(last)}</div></div>
       </div>
@@ -262,15 +272,23 @@ function History({ items, loading, error }: { items?: Experiment[]; loading: boo
   if (error) return <Problem error={error} />;
   if (loading) return <Skeleton className="h-48" />;
   if (!items?.length) return <Empty title="No experiments yet">Experiments you run appear here with how they were rolled back, whether recovery was verified, and what TRACE detected.</Empty>;
+  const outs = items.map(outcome);
+  const bucket = (t: Tone) => outs.filter((o) => o.tone === t).length;
   return (
-    <>
-    <ul className="divide-y divide-line border-y border-line">
+    <div className="space-y-4">
+    <Card title="Outcomes" hint="Every recorded experiment, by how it ended.">
+      <DistributionBar label="Experiment outcomes" parts={[
+        { key: "ok", label: "Recovery verified", n: bucket("ok"), color: C.ok }, { key: "neutral", label: "Rolled back", n: bucket("neutral"), color: C.unknown },
+        { key: "live", label: "Active", n: bucket("warn") + bucket("accent"), color: C.warn }, { key: "crit", label: "Failed or unverified", n: bucket("crit"), color: C.crit }]} />
+    </Card>
+    <Card flush label="Experiment history">
+    <ul className="divide-y divide-line">
       {(all ? items : items.slice(0, 8)).map((e) => {
         const o = outcome(e);
         const isOpen = open === e.id;
         return (
           <li key={e.id}>
-            <button onClick={() => setOpen(isOpen ? null : e.id)} aria-expanded={isOpen} className="grid w-full grid-cols-1 gap-x-6 gap-y-1 py-4 text-left sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] hover:bg-tint/60">
+            <button onClick={() => setOpen(isOpen ? null : e.id)} aria-expanded={isOpen} className="grid w-full grid-cols-1 gap-x-6 gap-y-1 px-4 py-4 text-left sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] hover:bg-tint/60">
               <span><span className="block text-[14.5px] font-medium">{e.label} on {e.target}</span>
                 <span className="t-meta block"><span className="id whitespace-nowrap">{e.id}</span>, {e.started_at ? fmtTime(e.started_at, true) : "never started"}, ran {fmtDur(e.actual_duration_s)} of {fmtDur(e.planned_duration_s)}, by {e.triggered_by}</span></span>
               <span className="text-[14px]"><Status tone={o.tone}>{o.text}</Status><span className="mt-0.5 block text-muted">{detectionLine(e)}</span></span>
@@ -279,8 +297,9 @@ function History({ items, loading, error }: { items?: Experiment[]; loading: boo
           </li>);
       })}
     </ul>
-    {items.length > 8 && <button onClick={() => setAll(!all)} className="mt-3 text-[13.5px] text-accent hover:underline">{all ? "Show only the latest 8" : `Show all ${items.length} experiments`}</button>}
-    </>
+    {items.length > 8 && <div className="border-t border-line px-4 py-3"><button onClick={() => setAll(!all)} className="text-[13.5px] font-semibold text-accent hover:underline">{all ? "Show only the latest 8" : `Show all ${items.length} experiments`}</button></div>}
+    </Card>
+    </div>
   );
 }
 
@@ -288,7 +307,7 @@ function HistoryDetail({ e }: { e: Experiment }) {
   const det = e.detection;
   const kv = { ...Object.fromEntries(Object.entries(e.params)), ...Object.fromEntries(Object.entries(e.applied)) };
   return (
-    <div className="mb-5 grid gap-8 rounded-card bg-tint/70 p-5 lg:grid-cols-3">
+    <div className="mx-4 mb-4 grid gap-8 rounded-xl bg-tint/70 p-5 lg:grid-cols-3">
       <div className="lg:col-span-3 text-[14px] text-muted">{e.result ?? "Still in progress."}{e.error && <span className="text-crit"> {e.error}</span>}</div>
       <div>
         <h3 className="t-h2 mb-2">What was changed</h3>
@@ -323,7 +342,7 @@ function Cluster({ cluster }: { cluster: ReturnType<typeof useAdminCluster> }) {
   return (
     <>
       <p className="mb-5 max-w-2xl text-[14.5px] text-muted">{d.pods.running} of {d.pods.total} pods are running and {d.pods.ready} are ready. {d.pods.restarts} container {d.pods.restarts === 1 ? "restart" : "restarts"} since the pods started.{d.pods.failed.length > 0 && <span className="text-crit"> {d.pods.failed.length} {d.pods.failed.length === 1 ? "pod is" : "pods are"} not ready.</span>}</p>
-      <div className="overflow-x-auto border-y border-line">
+      <div className="card overflow-x-auto p-3">
         <table className="tbl min-w-[520px]">
           <thead><tr><th>Service</th><th>State</th><th className="text-right">Ready</th><th className="text-right">Restarts</th></tr></thead>
           <tbody>{d.services.map((s) => (
@@ -346,7 +365,7 @@ function Audit() {
   return (
     <>
       <p className="mb-5 max-w-2xl text-[14.5px] text-muted">Every start, refusal, rollback and result is recorded, including requests that were turned down.</p>
-      <div className="overflow-x-auto border-y border-line">
+      <div className="card overflow-x-auto p-3">
         <table className="tbl min-w-[680px]">
           <thead><tr><th>Time (UTC)</th><th>Experiment</th><th>Who</th><th>Action</th><th>Outcome</th><th>Detail</th></tr></thead>
           <tbody>{a.data.items.map((r) => (

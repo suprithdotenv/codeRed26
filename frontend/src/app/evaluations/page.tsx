@@ -17,7 +17,7 @@ export default function EvaluationsPage() {
       {error ? <Problem error={error} /> : isLoading ? <Skeleton className="h-48" /> : (
         <>
           {!data?.available && <div className="mb-8"><Notice icon={FlaskConical}><b className="font-medium text-fg">No comparison has been run yet.</b> {data?.reason} Example figures from the project brief are not shown, because they were never measured here. The fault scenarios in the Control center are what an evaluation will use.</Notice></div>}
-          <div className="overflow-x-auto border-y border-line">
+          <div className="card overflow-x-auto p-3">
             <table className="tbl min-w-[640px]">
               <thead><tr><th>Measure</th>{SYSTEMS.map((s) => <th key={s} className="text-right">{s}</th>)}</tr></thead>
               <tbody>{METRICS.map((m) => { const r = rows.find((x) => x.metric === m); return <tr key={m}><td>{m}</td>{SYSTEMS.map((s) => <td key={s} className="num text-right text-dim">{r?.values[s] ?? "Not measured"}</td>)}</tr>; })}</tbody>

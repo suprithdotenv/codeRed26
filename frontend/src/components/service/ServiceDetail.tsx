@@ -18,9 +18,9 @@ import { ServiceIcon } from "@/components/command/ServiceIcon";
 
 const METRICS = [
   { key: "Error rate", id: "error_rate", label: "Error rate", digits: 2, color: "#ef4444", good: "down" as const },
-  { key: "Throughput", id: "throughput", label: "Request rate", digits: 2, color: "#8250e6", good: "neutral" as const },
-  { key: null, id: null, label: "Latency p50", digits: 1, color: "#3b82f6", good: "down" as const },
-  { key: "Latency p95", id: "latency_p95", label: "Latency p95", digits: 1, color: "#3b82f6", good: "down" as const },
+  { key: "Throughput", id: "throughput", label: "Request rate", digits: 2, color: "#21a29d", good: "neutral" as const },
+  { key: null, id: null, label: "Latency p50", digits: 1, color: "#0e7570", good: "down" as const },
+  { key: "Latency p95", id: "latency_p95", label: "Latency p95", digits: 1, color: "#0e7570", good: "down" as const },
   { key: "CPU", id: "cpu", label: "CPU", digits: 3, color: "#64748b", good: "neutral" as const },
   { key: "Memory (% of limit)", id: "memory_pct", label: "Memory", digits: 1, color: "#64748b", good: "neutral" as const },
 ];

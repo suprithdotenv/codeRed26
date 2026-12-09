@@ -2,6 +2,7 @@ import type {
   AdminStatus, AuditRow, ClusterOverview, Experiment, ScenarioCatalog,
   AiStatus, AnomalyEventInput, Decision, EvalResult, EventResult, EvidenceBundle, IncidentDetail, IncidentList, InvestigationView,
   MonitoringOverview, Overview, RecoveryView, Remediation, SeriesView, ServiceDetail, SourceStatus, TimelineItem, Topology, TopologyEdgeCheck, TimeSeries,
+  ApiHealth, TelemetryHealthReport, WorkloadsReport,
 } from "./types";
 
 export class ApiError extends Error {
@@ -68,4 +69,8 @@ export const api = {
   recoveryCheck: (id: string) => req<unknown>(`/incidents/${id}/recovery/check`, { method: "POST" }),
   evaluations: () => req<EvalResult>("/evaluations"),
   submitEvent: (e: AnomalyEventInput) => req<EventResult>("/incidents/events", { method: "POST", body: JSON.stringify(e) }),
+  health: () => req<ApiHealth>("/health"),
+  /** Cached for 10 s on the server; `fresh` bypasses the cache (it runs about 20 real queries). */
+  telemetryHealth: (fresh = false) => req<TelemetryHealthReport>(`/telemetry/health${fresh ? "?fresh=true" : ""}`),
+  workloads: () => req<WorkloadsReport>("/telemetry/kubernetes/workloads"),
 };

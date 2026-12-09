@@ -1,42 +1,61 @@
 @import "tailwindcss";
 
-/* TRACE design system.
-   Paper and ink, with one accent. Indigo is the only colour that means "act here"; violet is reserved for model
-   reasoning; green, amber and red mean state and nothing else. Structure comes from whitespace before it comes from lines. */
+/* TRACE design system: teal observability.
+   Dark teal is the frame (top bar, icon rail), turquoise marks the active area, white cards sit on a cool light-grey canvas.
+   Teal is UI chrome and "informational / active", never health. Green, amber and red mean state and nothing else.
+   Violet is reserved for model (Gemini) reasoning. Every text/background pair below meets WCAG AA (4.5:1). */
 @theme {
-  --color-bg: #f8f7fd;          /* lavender white */
+  /* canvas and surfaces */
+  --color-bg: #f1f4f7;
   --color-surface: #ffffff;
-  --color-tint: #f2f0fc;
-  --color-hover: #eae7fa;
-  --color-line: #e8e5f5;
-  --color-line-strong: #d5d1eb;
+  --color-tint: #edf3f3;
+  --color-hover: #e2eded;
+  --color-mint: #ddf5ec;         /* table headers and selected rows, from the reference */
+  --color-line: #e0e8ea;
+  --color-line-strong: #c6d3d6;
 
-  --color-fg: #1a1840;          /* navy ink */
-  --color-muted: #55537a;
-  --color-dim: #6c6a8f;
+  /* ink */
+  --color-fg: #10282e;
+  --color-muted: #465d64;
+  --color-dim: #54686e;
 
-  --color-accent: #6d5ff0;
-  --color-accent-strong: #5a4be0;
-  --color-accent-soft: #ece9fe;
-  --color-ai: #8250e6;
-  --color-ai-soft: #f3eefe;
-  --color-evid: #0f7f8a;        /* retrieved evidence: logs, metrics, traces, cluster events */
-  --color-evid-soft: #dcf0f0;
+  /* frame: the dark teal navigation and the turquoise area strip */
+  --color-nav: #083844;
+  --color-nav-2: #0e4a55;
+  --color-nav-ink: #a9c7cb;
+  --color-strip: #127a75;
+  --color-aqua: #21a29d;          /* decorative only: borders, chart strokes, rings. Never text, never state. */
+  --color-aqua-soft: #c9ece8;
 
-  --color-ok: #17803f;
-  --color-ok-soft: #e1f6ea;
-  --color-warn: #a35a05;
+  /* action / informational */
+  --color-accent: #0e7570;
+  --color-accent-strong: #0a5c58;
+  --color-accent-soft: #dcf0ee;
+
+  /* reasoning and evidence */
+  --color-ai: #7340d6;
+  --color-ai-soft: #f1ebfd;
+  --color-evid: #2f5f8a;          /* retrieved evidence (logs, metrics, traces, events): slate blue, kept apart from teal chrome */
+  --color-evid-soft: #e3edf6;
+
+  /* state */
+  --color-ok: #137539;
+  --color-ok-soft: #dff5e7;
+  --color-ok-bright: #22b573;     /* fills and dots only */
+  --color-warn: #965003;
   --color-warn-soft: #fdf0d9;
-  --color-crit: #d12b2b;
-  --color-crit-soft: #fee8e8;
+  --color-warn-bright: #f59e0b;   /* fills and dots only */
+  --color-crit: #c62828;
+  --color-crit-soft: #fde8e8;
+  --color-crit-deep: #9b1c1c;
 
   --font-display: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jbmono), ui-monospace, SFMono-Regular, monospace;
 
   --radius-card: 14px;
-  --shadow-lift: 0 1px 2px rgba(58, 46, 140, 0.05), 0 10px 28px -12px rgba(58, 46, 140, 0.22);
-  --shadow-card: 0 1px 2px rgba(58, 46, 140, 0.04), 0 4px 14px -8px rgba(58, 46, 140, 0.14);
+  --shadow-lift: 0 1px 2px rgba(8, 56, 68, 0.06), 0 12px 30px -12px rgba(8, 56, 68, 0.28);
+  --shadow-card: 0 1px 2px rgba(8, 56, 68, 0.05), 0 4px 14px -8px rgba(8, 56, 68, 0.16);
 }
 
 html { color-scheme: light; }
@@ -51,64 +70,71 @@ body {
 }
 
 @layer components {
-/* Type scale: display for the page's one statement and its section heads, sans for everything else.
-   Numbers are tabular; monospace is only for identifiers and commands. */
-.t-title { font-family: var(--font-display); font-weight: 700; font-size: clamp(24px, 3.2vw, 30px); line-height: 1.15; letter-spacing: -0.025em; }
-.t-lede { font-size: 15px; line-height: 1.55; color: var(--color-muted); max-width: 62ch; }
-.t-h2 { font-family: var(--font-display); font-weight: 650; font-size: 16px; letter-spacing: -0.012em; line-height: 1.25; }
+/* Type scale. Numbers are tabular; monospace is only for identifiers and commands. */
+.t-title { font-family: var(--font-display); font-weight: 700; font-size: clamp(22px, 2.6vw, 27px); line-height: 1.18; letter-spacing: -0.022em; }
+.t-lede { font-size: 14.5px; line-height: 1.55; color: var(--color-muted); max-width: 70ch; }
+.t-h2 { font-family: var(--font-display); font-weight: 650; font-size: 15.5px; letter-spacing: -0.01em; line-height: 1.25; }
 .t-meta { font-size: 12.5px; color: var(--color-dim); }
+.t-kicker { font-size: 11.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-dim); }
 .num { font-variant-numeric: tabular-nums; }
 .id { font-family: var(--font-mono); font-size: 12px; letter-spacing: -0.01em; }
 
 /* Controls */
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 10px; font-size: 13.5px; font-weight: 500;
-  border: 1px solid transparent; cursor: pointer; white-space: nowrap; transition: background-color 0.12s, border-color 0.12s, color 0.12s; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 10px; font-size: 13.5px; font-weight: 550;
+  border: 1px solid transparent; cursor: pointer; white-space: nowrap; transition: background-color 0.12s, border-color 0.12s, color 0.12s, box-shadow 0.12s; }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.btn-primary { background: var(--color-accent); color: #fff; }
+.btn-primary { background: var(--color-accent); color: #fff; box-shadow: 0 1px 0 rgba(8, 56, 68, 0.12); }
 .btn-primary:hover:not(:disabled) { background: var(--color-accent-strong); }
 .btn-secondary { background: var(--color-surface); border-color: var(--color-line-strong); color: var(--color-fg); }
-.btn-secondary:hover:not(:disabled) { background: var(--color-tint); }
+.btn-secondary:hover:not(:disabled) { background: var(--color-tint); border-color: var(--color-aqua); }
 .btn-quiet { color: var(--color-muted); padding: 0 8px; }
 .btn-quiet:hover:not(:disabled) { color: var(--color-fg); background: var(--color-tint); }
 .btn-danger { background: var(--color-crit); color: #fff; }
-.btn-danger:hover:not(:disabled) { background: #9c2d22; }
+.btn-danger:hover:not(:disabled) { background: var(--color-crit-deep); }
 .btn-danger-quiet { background: var(--color-surface); border-color: color-mix(in srgb, var(--color-crit) 45%, white); color: var(--color-crit); }
 .btn-danger-quiet:hover:not(:disabled) { background: var(--color-crit-soft); }
-.btn-sm { height: 28px; padding: 0 10px; font-size: 12.5px; }
+.btn-sm { height: 30px; padding: 0 10px; font-size: 12.5px; border-radius: 8px; }
 
-.input { height: 34px; width: 100%; border-radius: 8px; border: 1px solid var(--color-line-strong); background: var(--color-surface); padding: 0 10px; font-size: 13.5px; color: var(--color-fg); }
+.input { height: 36px; width: 100%; border-radius: 10px; border: 1px solid var(--color-line-strong); background: var(--color-surface); padding: 0 11px; font-size: 13.5px; color: var(--color-fg); }
 .input::placeholder { color: var(--color-dim); }
-.input:hover { border-color: #b7b1de; }
+.input:hover { border-color: var(--color-aqua); }
 textarea.input { height: auto; padding-top: 8px; padding-bottom: 8px; resize: vertical; }
 select.input { padding-right: 6px; }
-.field-label { display: block; font-size: 12.5px; font-weight: 500; color: var(--color-muted); margin-bottom: 4px; }
+.field-label { display: block; font-size: 12.5px; font-weight: 550; color: var(--color-muted); margin-bottom: 4px; }
 
 :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: 4px; }
-::selection { background: var(--color-accent-soft); }
+::selection { background: var(--color-aqua-soft); }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--color-line-strong); border-radius: 8px; border: 2px solid var(--color-bg); }
 ::-webkit-scrollbar-track { background: transparent; }
 
-/* Tables: no vertical rules, quiet header, row hover only when the row does something. */
-.tbl { width: 100%; font-size: 13.5px; border-collapse: collapse; }
-.tbl th { text-align: left; font-weight: 500; font-size: 12.5px; color: var(--color-dim); padding: 8px 12px; border-bottom: 1px solid var(--color-line); white-space: nowrap; }
+/* Cards: white, rounded, a hairline and a soft shadow. A card head is a quiet strip with the title on the left and actions on the right. */
+.card { background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
+.card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 14px 18px 12px; border-bottom: 1px solid var(--color-line); }
+.card-body { padding: 16px 18px; }
+.card-dark { background: var(--color-nav); color: #fff; border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
+
+/* Tables: mint header strip as in the reference, no vertical rules, row hover only when the row does something. */
+.tbl { width: 100%; font-size: 13.5px; border-collapse: separate; border-spacing: 0; }
+.tbl th { text-align: left; font-weight: 600; font-size: 12px; color: var(--color-muted); padding: 9px 12px; background: var(--color-mint); border-bottom: 1px solid var(--color-line); white-space: nowrap; }
+.tbl th:first-child { border-top-left-radius: 8px; } .tbl th:last-child { border-top-right-radius: 8px; }
 .tbl td { padding: 11px 12px; border-bottom: 1px solid var(--color-line); vertical-align: top; }
 .tbl tr:last-child td { border-bottom: 0; }
 .tbl tr.row-link { cursor: pointer; }
-.tbl tr.row-link:hover td { background: color-mix(in srgb, var(--color-tint) 70%, transparent); }
+.tbl tr.row-link:hover td { background: color-mix(in srgb, var(--color-tint) 80%, transparent); }
+.tbl-plain th { background: transparent; }
 }
 
 /* React Flow, light */
-.react-flow { --xy-background-color: transparent; --xy-edge-stroke: #b6b1dc; --xy-controls-button-background-color: var(--color-surface);
+.react-flow { --xy-background-color: transparent; --xy-edge-stroke: #a9bfc3; --xy-controls-button-background-color: var(--color-surface);
   --xy-controls-button-color: var(--color-muted); --xy-controls-button-border-color: var(--color-line); }
 .react-flow__attribution { display: none; }
 .react-flow__node { cursor: default; }
 .react-flow__edge.animated path { stroke-dasharray: 7 6; animation-duration: 0.8s; }
-.plate { background-color: #fbfaff; background-image: radial-gradient(#dcd8f2 1.1px, transparent 1.3px); background-size: 22px 22px; }
-.card { background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
+.plate { background-color: #f7fafa; background-image: radial-gradient(#d3e2e4 1.1px, transparent 1.3px); background-size: 22px 22px; }
 .react-flow__minimap { border-radius: 12px; border: 1px solid var(--color-line); box-shadow: var(--shadow-card); overflow: hidden; }
 
-/* The one repeating motif: a thread with nodes. */
+/* The thread: a line with nodes, for stage tracks and timelines. */
 .thread-line { position: absolute; background: var(--color-line-strong); }
 
 /* Motion: a short fade on route change, a flowing dash on live paths. Nothing else moves by itself. */
@@ -117,14 +143,91 @@ select.input { padding-right: 6px; }
 @keyframes flow { to { stroke-dashoffset: -16; } }
 .edge-flow { stroke-dasharray: 5 5; animation: flow 0.9s linear infinite; }
 @keyframes shimmer { from { background-position: -200% 0 } to { background-position: 200% 0 } }
-.skeleton { background: linear-gradient(90deg, var(--color-tint) 25%, var(--color-hover) 50%, var(--color-tint) 75%); background-size: 200% 100%; animation: shimmer 1.6s infinite linear; border-radius: 6px; }
+.skeleton { background: linear-gradient(90deg, var(--color-tint) 25%, var(--color-hover) 50%, var(--color-tint) 75%); background-size: 200% 100%; animation: shimmer 1.6s infinite linear; border-radius: 8px; }
 @keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 40%, transparent) } 100% { box-shadow: 0 0 0 7px transparent } }
 .pulse { animation: pulse-ring 1.8s infinite; }
 @keyframes sheet-in { from { opacity: 0; transform: translateY(8px) scale(0.985); } to { opacity: 1; transform: none; } }
 .sheet-in { animation: sheet-in 0.16s ease-out both; }
 @keyframes drawer-in { from { transform: translateX(16px); opacity: 0; } to { transform: none; opacity: 1; } }
 .drawer-in { animation: drawer-in 0.18s ease-out both; }
+@keyframes drawer-in-left { from { transform: translateX(-16px); opacity: 0; } to { transform: none; opacity: 1; } }
+.drawer-in-left { animation: drawer-in-left 0.18s ease-out both; }
+@keyframes sub-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.sub-in { animation: sub-in 0.2s ease-out both; }
+.pie-slice { transition: transform 0.18s ease-out; }
 @media (prefers-reduced-motion: reduce) {
-  .skeleton, .pulse, .edge-flow, .route-in, .sheet-in, .drawer-in { animation: none; }
+  .skeleton, .pulse, .edge-flow, .route-in, .sheet-in, .drawer-in, .drawer-in-left, .sub-in { animation: none; }
+  .pie-slice { transition: none; }
 }
 @media (prefers-reduced-motion: reduce) { .react-flow__edge.animated path { animation: none !important; } }
+
+/* Investigation workspace: a dark theme modelled on Gemini, scoped to /investigations by the Shell.
+   Every component reads the colour tokens, so overriding them here restyles the page without touching its markup.
+   Body text pairs keep WCAG AA on #131314 and #1E1F20. */
+.gemini {
+  color-scheme: dark;
+  --g-bg: #131314; --g-sidebar: #1B1B1D; --g-card: #1E1F20; --g-surface-2: #252628; --g-composer: #28292B; --g-hover: #303134;
+  --g-text: #E8EAED; --g-text-2: #A1A1AA; --g-muted: #777B83; --g-border: #35363A; --g-ai: #8B8CF7; --g-blue: #A8C7FA;
+  --g-ok: #34A853; --g-warn: #F9AB00; --g-crit: #EA4335; --g-info: #60A5FA;
+  /* chart palette for dark surfaces */
+  --g-chart-primary: #14B8A6; --g-chart-secondary: #60A5FA; --g-chart-ai: #A78BFA; --g-chart-warn: #F59E0B;
+  --g-chart-crit: #F87171; --g-chart-ok: #4ADE80; --g-chart-baseline: #94A3B8;
+
+  --color-bg: var(--g-bg);
+  --color-surface: var(--g-card);
+  --color-tint: var(--g-surface-2);
+  --color-hover: var(--g-hover);
+  --color-mint: var(--g-surface-2);
+  --color-line: var(--g-border);
+  --color-line-strong: #46484d;
+  --color-fg: var(--g-text);
+  --color-muted: var(--g-text-2);
+  --color-dim: #858991;          /* #777B83 is kept for large or decorative text: it is just under 4.5:1 on #131314 */
+  --color-accent: var(--g-blue);
+  --color-accent-strong: #c6dafc;
+  --color-accent-soft: #24303f;
+  --color-aqua: #5c6370;
+  --color-ai: var(--g-ai);
+  --color-ai-soft: #25253b;
+  --color-evid: var(--g-info);
+  --color-evid-soft: #1c2a3c;
+  --color-ok: #5bc174;           /* #34A853 lifted slightly for small text */
+  --color-ok-soft: #1a2e21;
+  --color-ok-bright: var(--g-ok);
+  --color-warn: var(--g-warn);
+  --color-warn-soft: #33290f;
+  --color-warn-bright: var(--g-warn);
+  --color-crit: #f28b82;         /* #EA4335 is used for fills; this lighter red keeps small text readable */
+  --color-crit-soft: #3a1f1d;
+  --shadow-card: none;
+  --shadow-lift: 0 16px 40px -18px rgba(0, 0, 0, 0.85);
+  color: var(--color-fg);
+}
+.gemini-canvas { background-color: #131314; }
+.gemini .card { background: var(--g-card); border-color: var(--g-border); }
+.gemini .btn-primary { background: var(--g-blue); color: #0b1a33; }
+.gemini .btn-primary:hover:not(:disabled) { background: #c6dafc; }
+.gemini .btn-secondary { background: transparent; border-color: var(--g-border); color: var(--g-text); }
+.gemini .btn-secondary:hover:not(:disabled) { background: var(--g-hover); border-color: #46484d; }
+.gemini .skeleton { background: linear-gradient(90deg, #1e1f20 25%, #2a2b2e 50%, #1e1f20 75%); background-size: 200% 100%; }
+/* the app sidebar takes the charcoal of the workspace while this page is open */
+.gemini aside[aria-label="Sidebar"], .gemini aside[aria-label="Navigation"] { background: var(--g-sidebar); box-shadow: 1px 0 0 var(--g-border); }
+/* a faint navy light behind the welcome screen, fading to near-black */
+.g-welcome-glow { background: radial-gradient(ellipse 60% 50% at 50% 40%, rgba(37, 58, 122, 0.32), rgba(19, 19, 20, 0) 70%); }
+.g-text-ai { background: linear-gradient(90deg, #a8c7fa, #8b8cf7 60%, #b9a3f5); -webkit-background-clip: text; background-clip: text; color: transparent; }
+/* a card holding model output: a thin, low-contrast blue-violet edge (no glow) */
+.ai-card { position: relative; border-radius: var(--radius-card); background: linear-gradient(180deg, #ffffff, #faf8ff) padding-box,
+  linear-gradient(120deg, #4f8bff, #8b5cf6 45%, #d16cf2 80%, #4f8bff) border-box; border: 1px solid transparent; box-shadow: var(--shadow-card); }
+.gemini .ai-card { background: linear-gradient(var(--g-card), var(--g-card)) padding-box,
+  linear-gradient(120deg, rgba(168, 199, 250, 0.45), rgba(139, 140, 247, 0.45) 50%, rgba(53, 54, 58, 1) 85%) border-box; }
+.gemini-text { background: linear-gradient(95deg, #3b6fe0, #7340d6 55%, #b0379a); -webkit-background-clip: text; background-clip: text; color: transparent; }
+@keyframes sparkle-glow { 0%, 100% { opacity: 0.65; } 50% { opacity: 1; } }
+.sparkle-glow { animation: sparkle-glow 2.2s ease-in-out infinite; }
+@keyframes g-dot { 0%, 80%, 100% { opacity: 0.25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-2px); } }
+.g-dot { animation: g-dot 1.2s ease-in-out infinite; }
+@keyframes g-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.g-in { animation: g-in 0.22s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .sparkle-glow, .g-dot, .g-in { animation: none; } }
+.gemini aside .bg-\[\#245D66\] { background-color: #303134; }
+.gemini aside .text-\[\#72D8CB\] { color: var(--g-blue); }
+.gemini aside .bg-\[\#72D8CB\] { background-color: var(--g-blue); }

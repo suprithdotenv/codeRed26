@@ -3,7 +3,7 @@ import { settle } from "./helpers";
 
 // The API answers 503: the page must say so in words, keep its shell, and never show a crash screen.
 const CASES: [string, string, string, RegExp][] = [
-  ["Command Center", "/", "**/api/v1/topology*", /Could not load the system/],
+  ["Overview", "/", "**/api/v1/topology*", /Could not load the system/],
   ["Incidents", "/incidents", "**/api/v1/incidents*", /Could not load|unavailable|No incidents/i],
   ["Experiments", "/admin", "**/api/v1/admin/**", /cluster is unavailable|Could not load this/],
 ];
@@ -16,7 +16,10 @@ for (const [name, url, api, message] of CASES) {
     const body = await page.locator("body").innerText();
     expect(body).not.toMatch(/Application error|Unhandled Runtime Error/);
     expect(body).toMatch(message);
-    await expect(page.locator("header").last()).toBeVisible();   // the top bar still renders
+    // the navigation still renders: the sidebar on a desktop, the menu button on a phone
+    const menu = page.getByRole("button", { name: "Open navigation" });
+    if (await menu.isVisible()) await expect(menu).toBeEnabled();
+    else await expect(page.getByRole("complementary", { name: "Sidebar" })).toBeVisible();
   });
 }
 

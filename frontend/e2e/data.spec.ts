@@ -56,7 +56,8 @@ test("Services: all services listed with the backend's health", async ({ page })
   await page.goto("/services/paymentservice");
   await settle(page);
   const node = topo.nodes.find((n: any) => n.id === "paymentservice");
-  await expect(page.getByText(new RegExp(`^${node.health === "healthy" ? "Healthy" : node.health === "degraded" ? "Degraded" : "Failing"}$`, "i")).first()).toBeVisible();
+  const word = node.health === "healthy" ? "Healthy" : node.health === "degraded" ? "Degraded" : node.health === "unknown" ? "No data" : "Failing";
+  await expect(page.getByText(new RegExp(`^${word}$`, "i")).first()).toBeVisible();
   await expect(page.getByText("Latency p95").first()).toBeVisible();
 });
 
@@ -77,7 +78,7 @@ test("Experiments: history matches the backend; starting needs explicit confirma
   await noHorizontalOverflow(page);
 });
 
-test("Command Center: headline incident and service counts come from the backend", async ({ page }) => {
+test("Overview: headline incident and service counts come from the backend", async ({ page }) => {
   const topo = await apiJson("/topology");
   const failing = topo.nodes.filter((n: any) => n.health === "failing" || n.health === "critical").length;
   await page.goto("/");

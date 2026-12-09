@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import type { ServiceNode, Topology } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { healthTone, toneDot } from "@/components/ui/primitives";
+import { ServiceIcon } from "@/components/command/ServiceIcon";
 
 type Data = { svc: ServiceNode; selected: boolean; dim: boolean };
 
@@ -14,13 +15,16 @@ function SvcNode({ data }: NodeProps<Node<Data>>) {
   const origin = svc.is_suspected_origin;
   return (
     <div title={`${svc.label}: ${svc.health}`}
-      className={cn("relative flex w-[176px] cursor-pointer items-center gap-2 rounded-lg border bg-surface px-3 py-2 transition-[opacity,box-shadow,border-color] duration-150",
+      className={cn("relative flex w-[196px] cursor-pointer items-center gap-2.5 rounded-lg border bg-surface px-3 py-2 transition-[opacity,box-shadow,border-color] duration-150",
         origin ? "border-crit shadow-[0_0_0_3px_rgba(184,55,42,0.14)]" : svc.is_downstream_affected ? "border-warn" : selected ? "border-accent shadow-[0_0_0_3px_rgba(74,63,209,0.16)]" : "border-line-strong",
         dim && "opacity-30")}>
       <Handle type="target" position={Position.Left} className="!size-1 !border-0 !bg-transparent" />
       <Handle type="source" position={Position.Right} className="!size-1 !border-0 !bg-transparent" />
-      <span className={cn("size-2 shrink-0 rounded-full", toneDot(tone))} />
-      <div className="min-w-0 leading-tight">
+      <span className="relative grid size-8 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent">
+        <ServiceIcon node={svc} className="size-[17px]" strokeWidth={1.9} />
+        <span className={cn("absolute -right-0.5 -top-0.5 size-2.5 rounded-full ring-2 ring-surface", toneDot(tone))} />
+      </span>
+      <div className="min-w-0 flex-1 leading-tight">
         <div className="truncate text-[13px] font-medium">{svc.label}</div>
         {(origin || svc.is_downstream_affected) && <div className={cn("text-[11.5px]", origin ? "text-crit" : "text-warn")}>{origin ? "Likely origin" : "Affected"}</div>}
       </div>
@@ -38,8 +42,8 @@ function layout(t: Topology) {
   const pos: Record<string, { x: number; y: number }> = {};
   const maxRows = Math.max(...Object.values(cols).map((c) => c.length));
   Object.entries(cols).forEach(([d, ids]) => {
-    const offset = ((maxRows - ids.length) * 66) / 2;
-    ids.forEach((id, i) => (pos[id] = { x: Number(d) * 226, y: offset + i * 66 }));
+    const offset = ((maxRows - ids.length) * 70) / 2;
+    ids.forEach((id, i) => (pos[id] = { x: Number(d) * 250, y: offset + i * 70 }));
   });
   return pos;
 }
@@ -58,7 +62,7 @@ export function TopologyMap({ topology, selected, onSelect, observed, controls, 
       const hot = e.on_failure_path;
       const touches = !!focus && (e.source === focus || e.target === focus);
       const seen = observed?.[`${e.source}->${e.target}`];
-      const color = hot ? "#d12b2b" : touches ? "#6d5ff0" : "#b6b1dc";
+      const color = hot ? "#c62828" : touches ? "#0e7570" : "#a9bfc3";
       return {
         id: `${e.source}->${e.target}`, source: e.source, target: e.target, animated: hot || touches,
         markerEnd: { type: MarkerType.ArrowClosed, color, width: 12, height: 12 },
@@ -73,7 +77,7 @@ export function TopologyMap({ topology, selected, onSelect, observed, controls, 
       <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: "7%" }} minZoom={0.3} maxZoom={1.6}
         nodesDraggable={false} nodesConnectable={false} zoomOnScroll={false} preventScrolling={false} panOnScroll={false}
         onNodeClick={(_, n) => onSelect?.(n.id)} onNodeMouseEnter={(_, n) => setHover(n.id)} onNodeMouseLeave={() => setHover(null)} proOptions={{ hideAttribution: true }}>
-        <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="#d9d6ca" />
+        <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="#d3e2e4" />
         {controls && <Controls showInteractive={false} />}
       </ReactFlow>
     </div>

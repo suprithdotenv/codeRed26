@@ -68,9 +68,9 @@ export default function ArchitecturePage() {
     nodes: C.map<Node>((c) => ({ id: c.id, type: "comp", position: { x: c.x, y: c.y }, data: { c, sel: c.id === sel } })),
     edges: E.map<Edge>(([s, t, sh, th, label], i) => ({
       id: `e${i}`, source: s, target: t, sourceHandle: sh, targetHandle: th, label, type: "smoothstep",
-      markerEnd: { type: MarkerType.ArrowClosed, color: "#b6b1dc", width: 14, height: 14 },
-      style: { stroke: s === sel || t === sel ? "#6d5ff0" : "#b6b1dc", strokeWidth: s === sel || t === sel ? 2 : 1.2, strokeDasharray: t === "sqlite" ? "4 4" : undefined },
-      labelStyle: { fill: "#6c6b78", fontSize: 11 }, labelBgStyle: { fill: "#f5f4f0" },
+      markerEnd: { type: MarkerType.ArrowClosed, color: "#a9bfc3", width: 14, height: 14 },
+      style: { stroke: s === sel || t === sel ? "#0e7570" : "#a9bfc3", strokeWidth: s === sel || t === sel ? 2 : 1.2, strokeDasharray: t === "sqlite" ? "4 4" : undefined },
+      labelStyle: { fill: "#54686e", fontSize: 11 }, labelBgStyle: { fill: "#f1f4f7" },
     })),
   }), [sel]);
   const c = C.find((x) => x.id === sel)!;
@@ -86,7 +86,7 @@ export default function ArchitecturePage() {
           <div className="h-[760px] overflow-hidden rounded-card border border-line bg-surface">
             <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: "7%" }} nodesDraggable={false} nodesConnectable={false} zoomOnScroll={false} preventScrolling={false}
               onNodeClick={(_, n) => setSel(n.id)} proOptions={{ hideAttribution: true }}>
-              <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="#d9d6ca" /><Controls showInteractive={false} position="top-right" />
+              <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="#d3e2e4" /><Controls showInteractive={false} position="top-right" />
             </ReactFlow>
           </div>
         </div>
