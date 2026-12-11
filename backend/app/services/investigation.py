@@ -387,7 +387,17 @@ def follow_up_state(db: Session, s: Settings, incident_id: str) -> dict:
     last = rounds[-1] if rounds else None
     pending = [d for d in (last.evidence_requests if last else []) if d.get("accepted") and not d.get("executed")]
     rejected = [d for d in (last.evidence_requests if last else []) if not d.get("accepted")]
-    if last is None:
+    inc = db.get(Incident, incident_id)
+    hold = inc.investigation_hold if inc else None
+    failed_after = db.scalar(select(InvestigationRound.status).where(InvestigationRound.incident_id == incident_id,
+                                                                     InvestigationRound.round > (last.round if last else 0)).order_by(InvestigationRound.round.desc()).limit(1))
+    can_retry = bool(last) and failed_after in ("ai_unavailable", "invalid_response") and any(d.get("executed") for d in (last.evidence_requests or [])) \
+        and used < mx and hold is None
+    if hold:
+        why = "the investigation was deferred by the engineer; resume it to continue" if hold == "deferred" else "the engineer stopped this investigation"
+    elif can_retry:
+        why = "Gemini did not answer the last follow-up; the evidence was fetched and is kept. Retry asks Gemini again."
+    elif last is None:
         why = "no investigation round has completed"
     elif last.reasoning_status == "concluded":
         why = "Gemini concluded; it asked for nothing further"
@@ -397,18 +407,21 @@ def follow_up_state(db: Session, s: Settings, incident_id: str) -> dict:
         why = f"the round limit ({mx}) has been reached"
     else:
         why = None
-    return {"rounds_used": used, "max_rounds": mx, "can_continue": bool(pending) and used < mx and last is not None and last.reasoning_status != "concluded",
+    return {"rounds_used": used, "max_rounds": mx, "hold": hold, "can_retry": can_retry,
+            "can_continue": hold is None and bool(pending) and used < mx and last is not None and last.reasoning_status != "concluded",
             "blocked_reason": why, "pending": [{"service": d["normalised"]["service"], "source": d["normalised"]["source"], "reason": d["normalised"]["reason"],
                                                 "metric": d["normalised"].get("metric"), "contains": d["normalised"].get("contains"),
                                                 "errors_only": d["normalised"].get("errors_only")} for d in pending],
             "rejected": [{"request": d.get("request"), "reason": d.get("reason")} for d in rejected], "after_round": last.round if last else None}
 
 
-def continue_investigation(db: Session, s: Settings, inc: Incident, topo: Topology, *, transport=None, sleep=time.sleep) -> dict:
+def continue_investigation(db: Session, s: Settings, inc: Incident, topo: Topology, *, transport=None, sleep=time.sleep, retry: bool = False) -> dict:
     """Engineer clicked 'Fetch requested evidence': validate Gemini's pending requests again, query the real sources, store the evidence
     under new stable IDs, send it WITH the earlier rounds to Gemini, verify the new claims, store one new round. Never raises for Gemini failures."""
     st = follow_up_state(db, s, inc.id)
-    if not st["can_continue"]:
+    if retry and not st["can_retry"]:
+        raise FollowUpError(st["blocked_reason"] or "nothing to retry")
+    if not retry and not st["can_continue"]:
         raise FollowUpError(st["blocked_reason"] or "nothing to fetch")
     rounds = completed_rounds(db, inc.id)
     last = rounds[-1]
@@ -423,7 +436,7 @@ def continue_investigation(db: Session, s: Settings, inc: Incident, topo: Topolo
     decisions = [dict(d) for d in last.evidence_requests]
     outcomes, idx = [], []
     for n, d in enumerate(decisions):
-        if not (d.get("accepted") and not d.get("executed")):
+        if retry or not (d.get("accepted") and not d.get("executed")):
             continue
         okr, reason, norm = validate_request(d["request"], ctx, topo, done, datetime.now(timezone.utc), sources)
         if not okr:
@@ -432,11 +445,11 @@ def continue_investigation(db: Session, s: Settings, inc: Incident, topo: Topolo
         done.add(norm.pop("_key"))
         outcomes.append(execute_request(s, norm, ctx))
         idx.append(n)
-    if not outcomes:
+    if not outcomes and not retry:
         last.evidence_requests = decisions
         _finish(db, inc, awaiting=True)
         raise FollowUpError("none of the requested evidence passed validation")
-    rows = E.persist(db, s, inc.id, rnd, ctx.environment, outcomes)
+    rows = E.persist(db, s, inc.id, rnd, ctx.environment, outcomes) if outcomes else []
     for n, o in zip(idx, outcomes):
         keys = {(x.source, x.source_record_id) for x in o.records}      # includes records stored earlier (the same line keeps its ID)
         mine = [r.evidence_id for r in db.scalars(select(EvidenceRecord).where(EvidenceRecord.incident_id == inc.id)) if (r.source, r.source_record_id) in keys]
@@ -445,7 +458,7 @@ def continue_investigation(db: Session, s: Settings, inc: Incident, topo: Topolo
         decisions[n]["detail"] = (o.detail or "")[:300]
     last.evidence_requests = decisions        # reassigned so the JSON column is saved
     db.commit()
-    if all(o.state.value == "ERROR" for o in outcomes):
+    if outcomes and all(o.state.value == "ERROR" for o in outcomes):
         _finish(db, inc, awaiting=True)
         return {"status": "source_unavailable", "round": last.round, "new_evidence": 0}
     ok, why = G.available(s)

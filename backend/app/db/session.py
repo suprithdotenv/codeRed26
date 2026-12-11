@@ -56,7 +56,9 @@ def _add_missing_columns(eng) -> None:
     for table, name, ddl in [("incidents", "created_at", "DATETIME"), ("incidents", "evidence_started_at", "DATETIME"),
                              ("incidents", "evidence_completed_at", "DATETIME"), ("alerts", "prom_alert", "VARCHAR(80)"),
                              ("alerts", "prom_active_at", "DATETIME"), ("investigation_rounds", "sources", "JSON"),
-                             ("investigation_rounds", "evidence_sent", "INTEGER"), ("claim_verifications", "round", "INTEGER")]:
+                             ("investigation_rounds", "evidence_sent", "INTEGER"), ("claim_verifications", "round", "INTEGER"), ("incidents", "acknowledged_at", "DATETIME"),
+                             ("incidents", "acknowledged_by", "VARCHAR(80)"), ("incidents", "assignee", "VARCHAR(80)"),
+                             ("incidents", "resolution_note", "TEXT"), ("incidents", "investigation_hold", "VARCHAR(12)")]:
         if not inspect(eng).has_table(table):
             continue
         have = {c["name"] for c in inspect(eng).get_columns(table)}

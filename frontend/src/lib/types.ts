@@ -94,6 +94,7 @@ export interface IncidentSummary {
   severity: Severity;
   status: IncidentStatus;
   source: "detector" | "manual";
+  acknowledged_at?: string | null; acknowledged_by?: string | null; assignee?: string | null; resolution_note?: string | null; investigation_hold?: "deferred" | "stopped" | null;
   related_services: string[];
   alert_count: number;
   first_detected_at: string;
@@ -359,7 +360,7 @@ export function sourceChipText(x: EvidenceSourceInfo, short: string): string {
 }
 
 export interface FollowUp {
-  incident_id: string; rounds_used: number; max_rounds: number; can_continue: boolean; blocked_reason: string | null; after_round: number | null;
+  incident_id: string; rounds_used: number; max_rounds: number; can_continue: boolean; can_retry?: boolean; hold?: "deferred" | "stopped" | null; blocked_reason: string | null; after_round: number | null;
   pending: { service: string; source: SourceName; reason: string; metric?: string | null; contains?: string | null; errors_only?: boolean | null }[];
   rejected: { request: Record<string, unknown>; reason: string }[];
 }

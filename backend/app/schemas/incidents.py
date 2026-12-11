@@ -65,6 +65,11 @@ class IncidentSummary(BaseModel):
     recovery_status: str
     # live | quiet | closed. See services/overview.incident_activity: derived from the same freshness rule as service health.
     activity: str = "quiet"
+    acknowledged_at: datetime | None = None
+    acknowledged_by: str | None = None
+    assignee: str | None = None
+    resolution_note: str | None = None
+    investigation_hold: str | None = None
 
 
 class IncidentDetail(IncidentSummary):

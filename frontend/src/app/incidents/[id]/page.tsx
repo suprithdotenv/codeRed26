@@ -7,6 +7,7 @@ import { FlaskConical, ListOrdered } from "lucide-react";
 import { CopyId, EvidenceExplorer } from "@/components/domain/evidence";
 import { Lifecycle } from "@/components/domain/Lifecycle";
 import { InvestigationWorkspace } from "@/components/domain/investigation";
+import { IncidentWorkflow } from "@/components/domain/IncidentWorkflow";
 import { DecisionPanel, RecoveryPanel, RemediationPanel } from "@/components/domain/response";
 import { ActivityTag, Card, Empty, IncidentState, Notice, PageHead, Problem, Section, SeverityStatus, Skeleton, Tabs } from "@/components/ui/primitives";
 import { StepTrack, type Step } from "@/components/ui/thread";
@@ -125,6 +126,8 @@ export default function IncidentPage({ params }: { params: Promise<{ id: string 
       <PageHead back={{ href: "/incidents", label: "Incidents" }}
         meta={<span className="inline-flex flex-wrap items-center gap-x-4 gap-y-1"><span className="id">{i.id}</span><SeverityStatus severity={i.severity} /><IncidentState status={i.status} /><ActivityTag activity={i.activity} /><span>{i.source === "manual" ? "Reported manually" : "Detected automatically"} at {fmtTime(i.first_detected_at, true)}</span></span>}
         title={i.title} actions={primary} />
+
+      <IncidentWorkflow i={i} />
 
       <section className="card mb-5 p-5" aria-label="Incident summary" data-testid="incident-summary">
         <dl className="grid gap-x-8 gap-y-3 text-[14px] sm:grid-cols-2 lg:grid-cols-4">

@@ -185,12 +185,12 @@ def start_investigation(incident_id: str, bg: BackgroundTasks, body: Investigate
     return {"incident_id": incident_id, "status": "started", "sources": sorted(chosen) if chosen else "all"}
 
 
-def _run_follow_up(incident_id: str):
+def _run_follow_up(incident_id: str, retry: bool = False):
     db = SessionLocal()
     try:
         inc = db.get(Incident, incident_id)
         try:
-            inv_svc.continue_investigation(db, get_settings(), inc, get_topology())
+            inv_svc.continue_investigation(db, get_settings(), inc, get_topology(), retry=retry)
         except inv_svc.FollowUpError:
             pass
         except Exception:                      # never leave the incident stuck in "investigating"
@@ -216,12 +216,95 @@ def run_follow_up(incident_id: str, bg: BackgroundTasks, db: Session = Depends(g
     if inc.status == "investigating":
         raise HTTPException(409, "an investigation step is already running")
     st = inv_svc.follow_up_state(db, s, incident_id)
-    if not st["can_continue"]:
+    retry = bool(st["can_retry"]) and not st["can_continue"]
+    if not st["can_continue"] and not retry:
         raise HTTPException(409, st["blocked_reason"] or "there is nothing to fetch")
     inc.status = "investigating"
     db.commit()
-    bg.add_task(_run_follow_up, incident_id)
+    bg.add_task(_run_follow_up, incident_id, retry)
     return {"incident_id": incident_id, "status": "started", "next_round": st["rounds_used"] + 1, "max_rounds": st["max_rounds"]}
+
+
+class HoldBody(BaseModel):
+    action: Literal["defer", "stop", "resume"]
+    actor: str = Field(default="engineer", max_length=80)
+    note: str | None = Field(default=None, max_length=500)
+
+
+@router.post("/incidents/{incident_id}/investigation/hold")
+def investigation_hold(incident_id: str, body: HoldBody, db: Session = Depends(get_db)):
+    """Engineer controls: defer (pause, resumable), stop (end the investigation), resume. Nothing is deleted; every earlier round stays."""
+    inc = _inc(db, incident_id)
+    if inc.status == "investigating":
+        raise HTTPException(409, "a step is running; wait for it to finish")
+    if body.action == "resume":
+        if not inc.investigation_hold:
+            raise HTTPException(409, "the investigation is not on hold")
+        inc.investigation_hold = None
+    else:
+        inc.investigation_hold = "deferred" if body.action == "defer" else "stopped"
+    db.add(EngineerDecision(incident_id=incident_id, kind="investigation", decision=body.action, note=redact(body.note or "") or None, actor=body.actor))
+    inc.last_updated_at = utcnow()
+    db.commit()
+    return {"incident_id": incident_id, "investigation_hold": inc.investigation_hold}
+
+
+# ------------------------------------------------------------------ engineer incident workflow
+class ActorBody(BaseModel):
+    actor: str = Field(default="engineer", max_length=80)
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class AssignBody(BaseModel):
+    assignee: str | None = Field(default=None, max_length=80)
+    actor: str = Field(default="engineer", max_length=80)
+
+
+def _wf(db: Session, inc: Incident, decision: str, actor: str, note: str | None = None) -> dict:
+    db.add(EngineerDecision(incident_id=inc.id, kind="incident", decision=decision, note=redact(note or "") or None, actor=actor))
+    inc.last_updated_at = utcnow()
+    db.commit()
+    return {"incident_id": inc.id, "status": inc.status, "acknowledged_by": inc.acknowledged_by, "assignee": inc.assignee, "resolution_note": inc.resolution_note}
+
+
+@router.post("/incidents/{incident_id}/acknowledge")
+def acknowledge(incident_id: str, body: ActorBody, db: Session = Depends(get_db)):
+    inc = _inc(db, incident_id)
+    if inc.status in ("resolved", "rejected"):
+        raise HTTPException(409, f"the incident is {inc.status}; reopen it first")
+    if inc.acknowledged_at is None:
+        inc.acknowledged_at, inc.acknowledged_by = utcnow(), body.actor
+    return _wf(db, inc, "acknowledge", body.actor, body.note)
+
+
+@router.post("/incidents/{incident_id}/assign")
+def assign(incident_id: str, body: AssignBody, db: Session = Depends(get_db)):
+    inc = _inc(db, incident_id)
+    inc.assignee = (body.assignee or "").strip() or None
+    return _wf(db, inc, "assign" if inc.assignee else "unassign", body.actor, inc.assignee)
+
+
+@router.post("/incidents/{incident_id}/resolve")
+def resolve(incident_id: str, body: ActorBody, db: Session = Depends(get_db)):
+    """The engineer closes the incident. TRACE never does this on its own. A written reason is required and kept."""
+    inc = _inc(db, incident_id)
+    if inc.status in ("resolved", "rejected"):
+        raise HTTPException(409, f"the incident is already {inc.status}")
+    if inc.status == "investigating":
+        raise HTTPException(409, "an investigation step is running; wait for it to finish")
+    if len((body.note or "").strip()) < 5:
+        raise HTTPException(422, "a short resolution note (at least 5 characters) is required")
+    inc.status, inc.resolution_note = "resolved", redact(body.note.strip())
+    return _wf(db, inc, "resolve", body.actor, body.note)
+
+
+@router.post("/incidents/{incident_id}/reopen")
+def reopen(incident_id: str, body: ActorBody, db: Session = Depends(get_db)):
+    inc = _inc(db, incident_id)
+    if inc.status not in ("resolved", "rejected"):
+        raise HTTPException(409, "only a resolved or rejected incident can be reopened")
+    inc.status, inc.resolution_note = "open", None
+    return _wf(db, inc, "reopen", body.actor, body.note)
 
 
 @router.post("/incidents/{incident_id}/evidence/refresh", status_code=200)

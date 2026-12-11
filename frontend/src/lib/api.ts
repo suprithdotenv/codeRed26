@@ -65,6 +65,10 @@ export const api = {
     req<{ status: string; sources: string[] | "all" }>(`/incidents/${id}/investigate`, { method: "POST", ...(sources ? { body: JSON.stringify({ sources }) } : {}) }),
   followUp: (id: string) => req<FollowUp>(`/incidents/${encodeURIComponent(id)}/investigation/follow-up`),
   runFollowUp: (id: string) => req<{ status: string; next_round: number; max_rounds: number }>(`/incidents/${encodeURIComponent(id)}/investigation/follow-up`, { method: "POST" }),
+  incidentAction: (id: string, action: "acknowledge" | "assign" | "resolve" | "reopen", body: Record<string, unknown> = {}) =>
+    req<Record<string, unknown>>(`/incidents/${encodeURIComponent(id)}/${action}`, { method: "POST", body: JSON.stringify(body) }),
+  investigationHold: (id: string, action: "defer" | "stop" | "resume") =>
+    req<{ investigation_hold: string | null }>(`/incidents/${encodeURIComponent(id)}/investigation/hold`, { method: "POST", body: JSON.stringify({ action }) }),
   evidenceSources: (id: string) => req<EvidenceSources>(`/incidents/${encodeURIComponent(id)}/evidence/sources`),
   evidencePackage: (id: string, sources: SourceName[]) =>
     req<EvidencePackagePreview>(`/incidents/${encodeURIComponent(id)}/evidence/package?sources=${sources.join(",")}`),

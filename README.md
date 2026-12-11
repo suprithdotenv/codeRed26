@@ -202,8 +202,9 @@ Interactive docs at `/docs`. Main groups, all under `/api/v1`:
 |---|---|
 | Incidents | `GET /incidents`, `GET /incidents/{id}`, `POST /incidents/events` (worker) |
 | Evidence | `GET /incidents/{id}/evidence`, `GET /incidents/{id}/timeline`, `POST /incidents/{id}/evidence/refresh` |
-| Investigation | `POST /incidents/{id}/investigate`, `GET /incidents/{id}/investigation` |
-| Decisions and response | `/incidents/{id}/decisions`, `/incidents/{id}/remediation` |
+| Investigation | `POST /incidents/{id}/investigate` (one round), `GET /incidents/{id}/investigation`, `GET`/`POST /incidents/{id}/investigation/follow-up` (fetch what Gemini asked for, or retry its answer), `POST .../investigation/hold` (defer, stop, resume) |
+| Incident handling | `POST /incidents/{id}/acknowledge`, `/assign`, `/resolve` (written reason required), `/reopen`; all audited |
+| Decisions and response | `/incidents/{id}/decisions`, `/incidents/{id}/remediations`, `POST .../remediations/{rid}/decision` (`approve`, `reject`, `defer`, `more_evidence`). Approval never runs anything: the engineer applies the change and TRACE verifies recovery |
 | Recovery | `/incidents/{id}/recovery`, `/recovery/start`, `/recovery/check`, `/incidents/lifecycle/preview`, `/incidents/lifecycle/sweep` |
 | Telemetry | five read-only endpoints for source health and Kubernetes event history |
 | Admin | `/admin/status`, `/admin/scenarios`, `/admin/experiments`, `/admin/audit` |
@@ -241,7 +242,7 @@ Writes go through a separate least-privilege proxy and service account (`infra/c
 ## Testing
 
 ```bash
-cd backend && .venv/bin/python -m pytest -q          # 208 tests; temp database, no live telemetry
+cd backend && .venv/bin/python -m pytest -q          # about 390 tests; temp database, no live telemetry
 cd frontend && node_modules/.bin/tsc --noEmit        # TypeScript
 cd frontend && node_modules/.bin/eslint .            # lint
 cd frontend && npm run build                         # production build
@@ -251,7 +252,8 @@ Backend tests cover detection rules, incident grouping, evidence ID stability an
 
 ## Known limitations
 
-* **No AI model has been run.** Investigation and claim verification are tested with a mocked transport only.
+* **Live Gemini** has run round-one investigations (live provider verified). Live Gemini has not yet asked for follow-up evidence, so the follow-up rounds are verified with a mocked transport and mocked browser responses only.
+* Alembic is not used; additive columns are applied idempotently at startup (`app/db/session.py`), so existing databases upgrade in place.
 * Only 7 of the 10 application services emit traces; the Node.js services drop trace context, so some dependency edges are inferred rather than observed.
 * Span-derived metrics do not exist for cart, shipping and ad services; they show "no data", never zero.
 * Prometheus keeps 2 h, Loki 6 h, and Jaeger is in memory only (capped at 4000 traces), so history is lost on restart.
@@ -270,3 +272,13 @@ Backend tests cover detection rules, incident grouping, evidence ID stability an
 * [`infra/chaos/README.md`](infra/chaos/README.md): fault-injection RBAC
 * [`evaluation/FAULT_SCENARIOS.md`](evaluation/FAULT_SCENARIOS.md): the fault scenarios
 * [`docs/telemetry/`](docs/telemetry/): telemetry design notes
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| A source shows "Logs: no matching records" | Loki answered but returned nothing for that service and window. This is not an outage. "Source unavailable" or "Query failed" means Loki could not be reached or rejected the query; check `kubectl -n observability get pods` and the read-only proxy (`infra/run-proxy.sh`). |
+| "AI unavailable" | `TRACE_GEMINI_API_KEY` or `TRACE_GEMINI_MODEL` is not set in the backend `.env`. The key lives only in the backend and is never sent to the browser. Keep it in `.env` (git-ignored; a bare file named `env` is ignored too). |
+| Follow-up says "Gemini did not answer" | The evidence was fetched and kept; use Retry. It does not query the sources again. |
+| Web page shows old data after a change | Rebuild and restart the Next.js server (`npm run build && npm run start`); production mode does not hot-reload. |
+| Detection is slow | Alert rules are in `infra/observability/20-prometheus.yaml`; apply with `infra/observability/apply-alert-rules.sh`. |

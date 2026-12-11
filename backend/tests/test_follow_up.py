@@ -145,3 +145,73 @@ def test_remediation_decisions_defer_and_more_evidence_keep_it_open_and_reject_c
     assert client.post(url, json={"decision": "reject"}).status_code == 409    # closed recommendations cannot be re-decided
     kinds = [d["decision"] for d in client.get(f"/api/v1/incidents/{iid}/decisions").json()]
     assert kinds.count("defer") == 1 and "more_evidence" in kinds and "reject" in kinds
+
+
+# ------------------------------------------------------------------ engineer workflow and investigation controls
+def test_incident_workflow_acknowledge_assign_resolve_reopen(client):
+    iid = _incident(client)
+    u = f"/api/v1/incidents/{iid}"
+    assert client.post(f"{u}/acknowledge", json={"actor": "ana"}).json()["acknowledged_by"] == "ana"
+    assert client.post(f"{u}/assign", json={"assignee": "bob"}).json()["assignee"] == "bob"
+    assert client.post(f"{u}/resolve", json={"note": "x"}).status_code == 422             # a real reason is required
+    assert client.post(f"{u}/resolve", json={"note": "rolled back the bad config"}).json()["status"] == "resolved"
+    assert client.post(f"{u}/resolve", json={"note": "again again"}).status_code == 409
+    assert client.post(f"{u}/acknowledge", json={}).status_code == 409                    # closed incidents are reopened first
+    d = client.get(u).json()
+    assert d["status"] == "resolved" and d["resolution_note"] == "rolled back the bad config" and d["assignee"] == "bob"
+    assert client.post(f"{u}/reopen", json={}).json()["status"] == "open"
+    assert client.post(f"{u}/reopen", json={}).status_code == 409
+    kinds = [x["decision"] for x in client.get(f"{u}/decisions").json()]
+    assert {"acknowledge", "assign", "resolve", "reopen"} <= set(kinds)                   # every action is audited
+    assert client.get(f"{u}").json()["resolution_note"] is None
+
+
+def test_defer_resume_and_stop_block_follow_up_without_losing_rounds(client, monkeypatch):
+    iid, calls, bodies, tr = setup(client, monkeypatch, [_reply(evidence_requests=[req(1)])])
+    db = SessionLocal()
+    try:
+        I.investigate(db, _settings(), db.get(Incident, iid), get_topology(), transport=tr, sleep=lambda _: None, step=True)
+    finally:
+        db.close()
+    h = f"/api/v1/incidents/{iid}/investigation/hold"
+    assert client.get(f"/api/v1/incidents/{iid}/investigation/follow-up").json()["can_continue"] is True
+    assert client.post(h, json={"action": "resume"}).status_code == 409                    # nothing to resume
+    assert client.post(h, json={"action": "defer"}).json()["investigation_hold"] == "deferred"
+    f = client.get(f"/api/v1/incidents/{iid}/investigation/follow-up").json()
+    assert f["can_continue"] is False and f["hold"] == "deferred" and "deferred" in f["blocked_reason"]
+    assert client.post(f"/api/v1/incidents/{iid}/investigation/follow-up").status_code == 409
+    assert client.post(h, json={"action": "resume"}).json()["investigation_hold"] is None
+    assert client.get(f"/api/v1/incidents/{iid}/investigation/follow-up").json()["can_continue"] is True
+    assert client.post(h, json={"action": "stop"}).json()["investigation_hold"] == "stopped"
+    assert len(client.get(f"/api/v1/incidents/{iid}/investigation").json()["rounds"]) == 1       # history untouched
+    assert calls == []                                                                     # nothing was fetched while on hold
+
+
+def test_failed_followup_answer_keeps_the_fetched_evidence_and_can_be_retried(client, monkeypatch):
+    iid, calls, bodies, tr = setup(client, monkeypatch, [_reply(evidence_requests=[req(1)]), _reply(), _reply()])
+    bad = {"n": 0}
+    good = tr
+
+    def handler(r):                       # round 2 fails once (provider error), then succeeds
+        bodies.append(r.content.decode())
+        if len(bodies) == 2:
+            return httpx.Response(500, text="boom")
+        return httpx.Response(200, json=_reply(status="concluded"))
+    flaky = httpx.MockTransport(handler)
+    bodies.clear()
+    db = SessionLocal()
+    try:
+        inc = db.get(Incident, iid)
+        I.investigate(db, _settings(), inc, get_topology(), transport=httpx.MockTransport(lambda r: (bodies.append(r.content.decode()), httpx.Response(200, json=_reply(evidence_requests=[req(1)])))[1]), sleep=lambda _: None, step=True)
+        r = I.continue_investigation(db, _settings(), inc, get_topology(), transport=flaky, sleep=lambda _: None)
+        assert r["status"] == "ai_unavailable" and len(calls) == 1
+        st = I.follow_up_state(db, _settings(), iid)
+        assert st["can_retry"] and not st["can_continue"] and "evidence was fetched" in st["blocked_reason"]
+        r2 = I.continue_investigation(db, _settings(), inc, get_topology(), transport=flaky, sleep=lambda _: None, retry=True)
+        assert r2["status"] == "completed"
+        assert len(calls) == 1                                                             # the retry did NOT fetch again
+        assert I.follow_up_state(db, _settings(), iid)["can_retry"] is False
+    finally:
+        db.close()
+    inv = client.get(f"/api/v1/incidents/{iid}/investigation").json()
+    assert [x["status"] for x in inv["rounds"]] == ["completed", "ai_unavailable", "completed"] and inv["status"] == "completed"

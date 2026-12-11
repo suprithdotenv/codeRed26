@@ -99,7 +99,9 @@ def _summary(i: Incident, s: Settings) -> IncidentSummary:
         id=i.id, title=i.title, service=i.service, environment=i.environment, severity=i.severity,
         status=i.status, source=i.source, related_services=i.related_services, alert_count=len(i.alerts),
         first_detected_at=i.first_detected_at, last_updated_at=i.last_updated_at,
-        engineer_decision=i.engineer_decision, recovery_status=i.recovery_status, activity=ov.incident_activity(i, s))
+        engineer_decision=i.engineer_decision, recovery_status=i.recovery_status, activity=ov.incident_activity(i, s),
+        acknowledged_at=i.acknowledged_at, acknowledged_by=i.acknowledged_by, assignee=i.assignee, resolution_note=i.resolution_note,
+        investigation_hold=i.investigation_hold)
 
 
 @router.post("/incidents/events", response_model=EventResult, status_code=201)

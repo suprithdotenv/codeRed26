@@ -68,6 +68,22 @@ Backend/API additions: `GET /incidents/{id}/lifecycle`, `GET /incidents/{id}/evi
 - The root `env` file holds the real key and is not git-ignored; it should be deleted or ignored (awaiting the owner's decision).
 - The full 423-test run was not repeated after the final one-test fix (see 0.1).
 
+## 0B. Update, 2026-12-11 (final pass): engineer workflow, investigation controls, fresh full test run
+
+**Added:** `POST /incidents/{id}/acknowledge | assign | resolve | reopen` (resolve needs a written reason; every action is an audited decision; TRACE never does these on its own). `POST /incidents/{id}/investigation/hold` (defer, stop, resume; earlier rounds are never deleted, and a hold blocks follow-up fetches). Retry: if Gemini fails after follow-up evidence was fetched, the evidence is kept and `POST .../investigation/follow-up` re-asks Gemini without querying the sources again (this closed a real gap: the fetched requests were marked executed, so nothing could be retried). New incident columns (acknowledged_at/by, assignee, resolution_note, investigation_hold) were added by the idempotent startup migration; verified on the real database by restarting the API (existing incidents intact). Frontend: Incident handling panel on the incident page, and Retry / Defer / Resume / Stop in the follow-up panel. README: new endpoints, troubleshooting table, corrected limitations.
+
+**Final results, run after the last code change:**
+| Check | Result |
+|---|---|
+| Backend `pytest -q` | **392 passed** |
+| `tsc --noEmit`, `eslint src e2e` | clean |
+| `npm run build` | succeeded |
+| Playwright, full suite, desktop + tablet + mobile | **438 passed, 30 skipped, 0 failed** (13.7 min) |
+
+**Live versus mocked, stated plainly:** Live Gemini: round-one investigations on real incidents (INC-045, 044, 042, 041) ran against the real provider and real Loki/Prometheus/Jaeger/Kubernetes evidence. Gemini concluded each time, so a live follow-up round was NOT produced and none is claimed. Follow-up rounds, retry, hold, approval and incident workflow are verified with mocked Gemini and mocked browser responses (`test_follow_up.py`, `phase9.spec.ts`, `phase10.spec.ts`) plus the real endpoints. No fault was injected this pass, so detection through recovery was not re-run end to end today (it was run earlier: EXP-014 / INC-033).
+
+**Not done:** Alembic migrations (additive startup migrations are used); applying an approved remediation from inside TRACE (by design TRACE does not execute fixes; the engineer applies it and TRACE verifies recovery); rollback plans (Gemini supplies none, so none are shown); a live fault-to-recovery run in this pass; the alert shake repeats only once per new alert.
+
 ## 0A. Update, 2026-12-11: Loki logs bug, Gemini follow-up rounds, remediation approval
 
 ### Loki "Logs: 0" bug

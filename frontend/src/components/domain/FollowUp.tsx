@@ -27,6 +27,7 @@ export function FollowUpPanel({ id, inv }: { id: string; inv: InvestigationView 
   const qc = useQueryClient();
   const m = useIncidentMutation(id, () => api.runFollowUp(id));
   const sent = useRef(false);                       // a synchronous guard: two clicks in one frame must not send two requests
+  const hold = useIncidentMutation(id, (a: "defer" | "stop" | "resume") => api.investigationHold(id, a));
   const running = !!inv.in_progress || m.isPending;
   const f = fu.data;
   const rounds = inv.rounds.filter((r) => r.status === "completed");
@@ -87,9 +88,23 @@ export function FollowUpPanel({ id, inv }: { id: string; inv: InvestigationView 
           </button>
           <p className="t-meta mt-1.5">Read-only queries. The next round is {used + 1} of {f.max_rounds}.</p>
         </div>
+      ) : f.can_retry ? (
+        <div className="mt-4" data-testid="follow-up-retry">
+          <Notice tone="warn"><span className="text-[13px]">{f.blocked_reason}</span></Notice>
+          <button className="btn btn-primary mt-3" disabled={m.isPending} data-testid="retry-followup" onClick={() => m.mutate()}>Retry Gemini’s answer</button>
+        </div>
       ) : (
         <p className="mt-4 text-[13.5px] text-muted" data-testid="follow-up-closed">No further evidence will be fetched: {f.blocked_reason ?? "nothing is pending"}.</p>
       )}
+      {!running && f.rounds_used > 0 && (f.can_continue || f.hold) && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3" data-testid="follow-up-hold">
+          {f.hold ? <button className="btn btn-secondary btn-sm" disabled={hold.isPending} onClick={() => hold.mutate("resume")} data-testid="hold-resume">Resume investigation</button>
+            : <><button className="btn btn-secondary btn-sm" disabled={hold.isPending} onClick={() => hold.mutate("defer")} data-testid="hold-defer">Defer</button>
+              <button className="btn btn-secondary btn-sm" disabled={hold.isPending} onClick={() => hold.mutate("stop")} data-testid="hold-stop">Stop investigation</button></>}
+          {f.hold && <span className="t-meta">{f.hold === "deferred" ? "Deferred: nothing will be fetched until you resume." : "Stopped by you. Earlier rounds are kept; resume to continue."}</span>}
+        </div>
+      )}
+      {hold.error && <p role="alert" className="mt-2 text-[13px] text-crit">{errMsg(hold.error)}</p>}
       {f.rejected.length > 0 && !running && <Notice tone="warn"><span className="text-[13px]">{f.rejected.length} of Gemini’s requests were refused by the backend (outside the incident’s scope, source or catalog), for example: {f.rejected[0].reason}.</span></Notice>}
       {m.error && <p role="alert" className="mt-3 text-[13px] text-crit" data-testid="follow-up-error">{errMsg(m.error)} <button className="underline" onClick={() => m.mutate()}>Retry</button></p>}
     </Card></div>

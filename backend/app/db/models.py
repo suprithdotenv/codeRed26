@@ -53,6 +53,12 @@ class Incident(Base):
     evidence_completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True) # ... and finished
     engineer_decision: Mapped[str | None] = mapped_column(String(16), nullable=True)
     recovery_status: Mapped[str] = mapped_column(String(24), default="not_started")
+    # Engineer workflow (set only by explicit engineer actions; never by TRACE on its own)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    acknowledged_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    assignee: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    resolution_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    investigation_hold: Mapped[str | None] = mapped_column(String(12), nullable=True)   # deferred | stopped | NULL
 
     alerts: Mapped[list["Alert"]] = relationship(
         back_populates="incident", order_by="Alert.detected_at", cascade="all, delete-orphan"
