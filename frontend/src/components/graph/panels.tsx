@@ -47,7 +47,7 @@ export function EvidenceList({ items }: { items: EvidenceItem[] }) {
             <button type="button" aria-expanded={on} onClick={() => setOpen(on ? null : e.evidence_id)} className="flex w-full items-start gap-2 py-2.5 text-left">
               <ChevronRight className={cn("mt-0.5 size-3.5 shrink-0 text-dim transition-transform", on && "rotate-90")} />
               <span className="min-w-0 flex-1"><span className="t-meta num block">{fmtTime(e.timestamp)} · {SOURCE_LABEL[e.source].short}</span>
-                <span className={cn("block text-[13.5px]", !on && "line-clamp-2")}>{e.content}</span></span>
+                <span className={cn("block text-[13.5px] [overflow-wrap:anywhere]", !on && "line-clamp-2")}>{e.content}</span></span>
             </button>
             {on && (
               <div className="space-y-1.5 pb-3 pl-[22px] text-[12.5px] text-muted">

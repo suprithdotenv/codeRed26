@@ -4,7 +4,7 @@ import { apiJson, noHorizontalOverflow, settle, watch } from "./helpers";
 
 // Read-only checks for the redesigned pages. Every expectation is derived from the live API, never hard-coded.
 
-test("Services pie: one slice per service, red only for a suspected origin, a fixed hit layer", async ({ page, viewport }) => {
+test("Services pie: one slice per service, colour from each service's own health, never from the call graph, a fixed hit layer", async ({ page, viewport }) => {
   const topo = await apiJson("/topology");
   const problems = watch(page);
   await page.goto("/services");
@@ -13,9 +13,10 @@ test("Services pie: one slice per service, red only for a suspected origin, a fi
   await expect(page.locator("g.pie-slice[data-kind]")).not.toHaveCount(0);
   // visible slices never take pointer events; the hit layer does
   expect(await page.locator("g.pie-slice").first().getAttribute("pointer-events")).toBe("none");
-  const origins = topo.nodes.filter((n: any) => n.is_suspected_origin).map((n: any) => n.id);
-  const redKinds = await page.locator('g.pie-slice[data-kind="origin"]').evaluateAll((gs) => [...new Set(gs.map((g) => g.getAttribute("data-slice")))]);
-  expect(redKinds.sort()).toEqual([...origins].sort());
+  const failing = topo.nodes.filter((n: any) => n.health === "failing").map((n: any) => n.id);
+  const redKinds = await page.locator('g.pie-slice[data-kind="failing"]').evaluateAll((gs) => [...new Set(gs.map((g) => g.getAttribute("data-slice")))]);
+  expect(redKinds.sort()).toEqual([...failing].sort());
+  for (const n of topo.nodes.filter((x: any) => x.health === "healthy")) expect(await page.locator(`g.pie-slice[data-slice="${n.id}"]`).first().getAttribute("data-kind")).toBe("healthy");   // healthy stays healthy, however connected
   // selecting a slice fills the selected service line
   const first = topo.nodes[0];
   await page.locator(`[data-hit="${first.id}"]`).focus();

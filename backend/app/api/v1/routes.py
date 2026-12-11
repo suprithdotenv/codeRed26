@@ -2,11 +2,11 @@ from typing import Literal
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, object_session
 
 from app.core.config import Settings, get_settings
-from app.db.models import Incident, WorkerHeartbeat
+from app.db.models import Incident, InvestigationRound, WorkerHeartbeat
 from app.db.session import get_db
 from app.schemas.common import IncidentStatus, Severity, SourceStatus
 from app.schemas.incidents import (AlertOut, AnomalyEvent, EventResult, IncidentDetail,
@@ -25,6 +25,22 @@ router = APIRouter(prefix="/api/v1")
 @router.get("/health")
 def health():
     return {"status": "ok", "time": datetime.now(timezone.utc)}
+
+
+@router.get("/ready")
+def ready():
+    """Readiness: the process is up AND its database answers and is at the current migration. Use it for orchestrator readiness probes;
+    /health stays a pure liveness check."""
+    from sqlalchemy import text
+
+    from app.db.session import engine
+    try:
+        with engine.connect() as c:
+            c.execute(text("select 1"))
+            version = c.execute(text("select version_num from alembic_version")).scalar()
+    except Exception:  # noqa: BLE001 - any failure means "not ready"; details stay in the log, not the response
+        raise HTTPException(503, "Not ready: the database is unavailable or has not been migrated.") from None
+    return {"status": "ready", "schema_version": version}
 
 
 @router.get("/sources", response_model=list[SourceStatus])
@@ -95,7 +111,14 @@ def service_detail(service_id: str, db: Session = Depends(get_db), s: Settings =
 
 
 def _summary(i: Incident, s: Settings) -> IncidentSummary:
+    alerting = sorted({a.service for a in i.alerts}, key=lambda x: (x != i.service, x))     # the suspected origin first, then the rest
+    sess = object_session(i)
+    started = bool(sess and sess.scalar(select(func.count()).select_from(InvestigationRound).where(InvestigationRound.incident_id == i.id)))
+    recent = (datetime.now(timezone.utc) - (i.first_detected_at if i.first_detected_at.tzinfo else i.first_detected_at.replace(tzinfo=timezone.utc))).total_seconds() < 1800
+    live = ov.incident_activity(i, s) == "live"
+    needs = ov.incident_activity(i, s) != "closed" and not started and not i.investigation_hold and (live or recent)
     return IncidentSummary(
+        dismissed_at=i.dismissed_at, alerting_services=alerting, origin_basis=im.origin_basis(list(i.alerts), i.service), needs_investigation=needs,
         id=i.id, title=i.title, service=i.service, environment=i.environment, severity=i.severity,
         status=i.status, source=i.source, related_services=i.related_services, alert_count=len(i.alerts),
         first_detected_at=i.first_detected_at, last_updated_at=i.last_updated_at,

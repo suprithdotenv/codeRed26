@@ -1,9 +1,13 @@
 from collections.abc import Iterator
+from pathlib import Path
 
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import get_settings
+
+
+_BACKEND = Path(__file__).resolve().parents[2]
 
 
 class Base(DeclarativeBase):
@@ -34,10 +38,33 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 
 
 def init_db() -> None:
+    migrate(engine)
+
+
+def migrate(eng) -> None:
+    """Bring the database to the latest migration, never losing data.
+
+    - empty database: run every migration (the baseline creates the tables);
+    - a database created before Alembic was introduced: first add any columns it lacks (the old idempotent step), then mark it
+      as being at the baseline and run what follows;
+    - an Alembic-managed database: run the migrations it has not had yet."""
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import inspect
+
     from app.db import models  # noqa: F401  (register tables)
 
-    Base.metadata.create_all(engine)
-    _add_missing_columns(engine)
+    insp = inspect(eng)
+    tables = set(insp.get_table_names())
+    cfg = Config(str(_BACKEND / "alembic.ini"))
+    cfg.set_main_option("script_location", str(_BACKEND / "migrations"))
+    with eng.begin() as cx:
+        cfg.attributes["connection"] = cx
+        if tables and "alembic_version" not in tables:
+            _add_missing_columns(eng)
+            Base.metadata.create_all(cx)  # tables added after the database was first created
+            command.stamp(cfg, "0001")  # 0002+ are idempotent, so objects create_all() just made do not clash
+        command.upgrade(cfg, "head")
 
 
 def _add_missing_columns(eng) -> None:

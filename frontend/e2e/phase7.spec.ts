@@ -81,7 +81,7 @@ test.describe("LIVE: horizontal dependency map", () => {
     expect(roles.every((r) => r === "none")).toBe(true);
     await expect(page.getByTestId("dep-no-conclusion")).toBeVisible();
     await expect(page.getByTestId("main-conclusion")).toHaveCount(0);
-    await expect(page.getByTestId("dep-map")).not.toContainText("Likely origin");
+    await expect(page.getByTestId("dep-map")).not.toContainText(/Suspected origin|Confirmed root cause|Likely origin/);
     expect(await page.locator("[data-testid=dep-edge][data-hot=true]").count()).toBe(0);
   });
 
@@ -201,15 +201,19 @@ test.describe("LIVE: incident page investigation workspace", () => {
     await expect(page.getByTestId("inv-root-cause")).toHaveCount(0);
   });
 
-  test("a completed investigation renders the report: assessment, impact, evidence tabs, remediation, conclusion", async ({ page }) => {
+  test("a completed investigation renders the report: sections A to I, evidence tabs and a verdict that matches the data", async ({ page }) => {
     const done = await incidentWith("completed"); test.skip(!done, "no completed investigation");
     const top = done!.inv.hypotheses[0];
     await page.goto(`/incidents/${done!.id}`); await settle(page);
+    await page.getByTestId("toggle-detail").click();        // the report opens as a summary; these sections are the detailed report
     await expect(page.getByTestId("inv-root-cause")).toContainText(top.cause);
     await expect(page.getByTestId("rc-confidence")).toContainText(new RegExp(top.confidence, "i"));
-    await expect(page.getByTestId("inv-root-cause")).toContainText(/Hypothesis, not confirmed|Confirmed by an engineer/);
+    await expect(page.getByTestId("inv-root-cause")).toContainText(/Hypothesis, not confirmed|Confirmed by an engineer|Cause not established|Inconclusive|Contradicted by evidence/);
     await expect(page.getByTestId("impact")).toBeVisible();
-    await expect(page.getByTestId("conclusion")).toContainText(top.cause);
+    await expect(page.getByTestId("report-headline")).toHaveText(top.cause);
+    for (const t of ["sec-summary", "inv-root-cause", "sec-evidence", "sec-propagation", "impact", "sec-alternatives", "sec-gaps", "sec-actions", "sec-recovery"]) await expect(page.getByTestId(t)).toBeVisible();
+    await expect(page.getByTestId("at-a-glance")).toContainText("What happened");
+    await expect(page.getByTestId("report-rounds")).toContainText(`of 3`);
     const ev = (await apiJson(`/incidents/${done!.id}/evidence`)).evidence as any[];
     const idx = new Map(ev.map((e) => [e.evidence_id, e]));
     const cited = new Set<string>(done!.inv.hypotheses.flatMap((h: any) => [...h.supporting_evidence, ...h.contradicting_evidence]));
@@ -220,7 +224,7 @@ test.describe("LIVE: incident page investigation workspace", () => {
       await expect(page.getByTestId("inv-evidence")).toHaveCount(want.length);
       for (const e of want) await expect(page.getByTestId("inv-evidence-list")).toContainText(e);
     }
-    await expect(page.getByRole("link", { name: "Open the response workflow" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Open the engineer review" })).toBeVisible();
   });
 
   test("MOCKED: a missing Gemini key shows BLOCKED and Investigate is disabled", async ({ page }) => {

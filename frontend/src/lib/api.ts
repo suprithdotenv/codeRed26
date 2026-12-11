@@ -1,8 +1,9 @@
 import type {
-  AdminStatus, AuditRow, FollowUp, ClusterOverview, Experiment, ScenarioCatalog,
+  AdminStatus, AuditRow, ExecutionsResponse, ExecutionView, FollowUp, ClusterOverview, Experiment, ScenarioCatalog,
   AiStatus, AnomalyEventInput, Decision, EvalResult, EventResult, EvidenceBundle, IncidentDetail, IncidentList, InvestigationView,
   MonitoringOverview, Overview, RecoveryView, Remediation, SeriesView, ServiceDetail, SourceStatus, TimelineItem, Topology, TopologyEdgeCheck, TimeSeries,
   ApiHealth, TelemetryHealthReport, EvidenceSources, EvidencePackagePreview, Lifecycle, LoadGen, SourceName, WorkloadsReport, ExplorerSummary, MetricPanels, MetricCompare, LogsResponse, TraceList, TraceDetail,
+  LiveState,
 } from "./types";
 
 export class ApiError extends Error {
@@ -49,6 +50,7 @@ export const api = {
   sources: () => req<SourceStatus[]>("/sources"),
   timeseries: (metric: string, minutes = 60) => req<TimeSeries>(`/metrics/timeseries?metric=${metric}&minutes=${minutes}`),
   topology: () => req<Topology>("/topology"),
+  liveState: () => req<LiveState>("/live/state"),
   service: (id: string) => req<ServiceDetail>(`/services/${encodeURIComponent(id)}`),
   incidents: (params: Record<string, string> = {}) =>
     req<IncidentList>(`/incidents?${new URLSearchParams(params)}`),
@@ -63,9 +65,16 @@ export const api = {
   /** `sources` = the telemetry systems the engineer chose to send; omit to send every source (the original behaviour). */
   startInvestigation: (id: string, sources?: SourceName[]) =>
     req<{ status: string; sources: string[] | "all" }>(`/incidents/${id}/investigate`, { method: "POST", ...(sources ? { body: JSON.stringify({ sources }) } : {}) }),
+  executions: (id: string) => req<ExecutionsResponse>(`/incidents/${encodeURIComponent(id)}/executions`),
+  executeRemediation: (id: string, rid: number) => req<ExecutionView>(`/incidents/${encodeURIComponent(id)}/remediations/${rid}/execute`, { method: "POST", body: JSON.stringify({ confirm: true }) }),
+  rollbackExecution: (id: string, eid: number) => req<ExecutionView>(`/incidents/${encodeURIComponent(id)}/executions/${eid}/rollback`, { method: "POST", body: JSON.stringify({ confirm: true }) }),
+  postMessage: (id: string, body: { kind: "context" | "question"; text: string }) =>
+    req<{ id: number; kind: string; started_round: boolean }>(`/incidents/${encodeURIComponent(id)}/investigation/messages`, { method: "POST", body: JSON.stringify(body) }),
   followUp: (id: string) => req<FollowUp>(`/incidents/${encodeURIComponent(id)}/investigation/follow-up`),
   runFollowUp: (id: string) => req<{ status: string; next_round: number; max_rounds: number }>(`/incidents/${encodeURIComponent(id)}/investigation/follow-up`, { method: "POST" }),
-  incidentAction: (id: string, action: "acknowledge" | "assign" | "resolve" | "reopen", body: Record<string, unknown> = {}) =>
+  requestEvidence: (id: string, requests: { source: SourceName; service: string; reason: string; metric?: string; contains?: string; errors_only?: boolean }[]) =>
+    req<{ status: string; accepted: unknown[]; refused: { reason: string }[] }>(`/incidents/${encodeURIComponent(id)}/investigation/request-evidence`, { method: "POST", body: JSON.stringify({ requests }) }),
+  incidentAction: (id: string, action: "acknowledge" | "dismiss" | "assign" | "resolve" | "reopen", body: Record<string, unknown> = {}) =>
     req<Record<string, unknown>>(`/incidents/${encodeURIComponent(id)}/${action}`, { method: "POST", body: JSON.stringify(body) }),
   investigationHold: (id: string, action: "defer" | "stop" | "resume") =>
     req<{ investigation_hold: string | null }>(`/incidents/${encodeURIComponent(id)}/investigation/hold`, { method: "POST", body: JSON.stringify({ action }) }),
@@ -79,9 +88,10 @@ export const api = {
     req<{ engineer_decision: string }>(`/incidents/${id}/decision`, { method: "POST", body: JSON.stringify(body) }),
   decisions: (id: string) => req<Decision[]>(`/incidents/${id}/decisions`),
   remediations: (id: string) => req<Remediation[]>(`/incidents/${id}/remediations`),
+  suggestRemediation: (id: string) => req<{ created: boolean }>(`/incidents/${encodeURIComponent(id)}/remediations/suggest`, { method: "POST", body: "{}" }),
   proposeRemediation: (id: string, body: { action: string; rationale?: string; command: string; expected_outcome?: string }) =>
     req<Remediation>(`/incidents/${id}/remediations`, { method: "POST", body: JSON.stringify(body) }),
-  decideRemediation: (id: string, rid: number, decision: "approve" | "reject" | "defer" | "more_evidence", note?: string) =>
+  decideRemediation: (id: string, rid: number, decision: "approve" | "reject" | "defer" | "more_evidence" | "applied", note?: string) =>
     req<Remediation>(`/incidents/${id}/remediations/${rid}/decision`, { method: "POST", body: JSON.stringify({ decision, note }) }),
   recovery: (id: string) => req<RecoveryView>(`/incidents/${id}/recovery`),
   recoveryStart: (id: string) => req<{ recovery_status: string }>(`/incidents/${id}/recovery/start`, { method: "POST" }),

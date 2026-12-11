@@ -6,6 +6,8 @@ ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 WORKDIR /app/backend
 COPY backend/pyproject.toml ./
 COPY backend/app ./app
+COPY backend/alembic.ini ./alembic.ini
+COPY backend/migrations ./migrations
 COPY config /app/config
 RUN pip install . && useradd --create-home --uid 10001 trace && mkdir -p /data && chown trace /data
 USER trace

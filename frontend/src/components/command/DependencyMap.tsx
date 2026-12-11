@@ -21,8 +21,19 @@ const port = (y: number, i: number, n: number) => y + (n > 1 ? (i - (n - 1) / 2)
  *  Nodes and edges come from the topology API. Positions depend only on that structure (layoutHorizontal), so polling can recolour and relabel
  *  nodes but never move them. Zoom and pan are the user's own and are never changed by a refresh. Roles (origin / affected) are passed in by the
  *  caller and are drawn only when the caller has a completed investigation. */
-export function DependencyMap({ topology, roles, hrefFor, observed, flowing, investigated = false }: {
+export function DependencyMap({ topology, roles, hrefFor, observed, flowing, investigated = false, attention = [], focus = null, height, confirmedOrigin = null, impact = null }: {
   topology: Topology; roles: Record<string, MapRole>; hrefFor: (id: string) => string; observed?: Record<string, boolean>; flowing: boolean; investigated?: boolean;
+  /** Services with an alert of their own, in an incident nobody has investigated: their nodes pulse. This marks "needs investigation", never a cause. Style only, never geometry. */
+  attention?: string[];
+  /** PREDICTED reach of an injected fault, from the call graph (callers of the faulted service, outward). Drawn as a dashed amber outline and edge,
+   *  never as health: a service turns Degraded only when it raises an alert of its own. `reached` maps a service to the callee it was reached through. */
+  impact?: { source: string; reached: Record<string, string> } | null;
+  /** A service the engineer picked elsewhere on the page: its node is ringed. Style only. */
+  focus?: string | null;
+  /** Overrides the default height (px). Changing it re-fits the graph but never rearranges it. */
+  height?: number;
+  /** The service an ENGINEER confirmed as the root cause. Without it an origin is only ever a suspicion. */
+  confirmedOrigin?: string | null;
 }) {
   const [hover, setHover] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -103,18 +114,20 @@ export function DependencyMap({ topology, roles, hrefFor, observed, flowing, inv
     <div className="relative">
       <div ref={box} role="application" tabIndex={0} onKeyDown={onKey} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
         aria-label="Service dependency map. Drag to pan, Ctrl and wheel to zoom, plus and minus keys to zoom, 0 to fit." data-testid="dep-map" data-zoom={v.k.toFixed(2)}
-        className="relative h-[420px] cursor-grab touch-none overflow-hidden rounded-xl border border-line bg-[#f6f9f9] active:cursor-grabbing sm:h-[460px]">
+        style={height ? { height } : undefined}
+        className={cn("relative cursor-grab touch-none overflow-hidden rounded-xl border border-line bg-[#f6f9f9] active:cursor-grabbing", !height && "h-[420px] sm:h-[460px]")}>
         <div className="absolute left-0 top-0 origin-top-left" style={{ width: lay.width, height: lay.height, transform: `translate(${v.x}px, ${v.y}px) scale(${v.k})` }} data-testid="dep-canvas">
           <svg className="absolute inset-0" width={lay.width} height={lay.height} aria-hidden>
             <defs>
               {[["n", "#8fa9ae"], ["r", "#ef4444"], ["a", "#0e7570"]].map(([k, c]) => <marker key={k} id={`dm-${k}`} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L9,5 L0,9z" fill={c} /></marker>)}
             </defs>
             {edges.map((e) => {
+              const imp = !!impact && impact.reached[e.source] === e.target;
               const isHot = hot(e.source, e.target), touch = !!hover && (e.source === hover || e.target === hover), seen = observed?.[`${e.source}->${e.target}`];
-              const c = isHot ? "#ef4444" : touch ? "#0e7570" : "#8fa9ae";
+              const c = isHot ? "#ef4444" : imp ? "#d97706" : touch ? "#0e7570" : "#8fa9ae";
               return (
-                <path key={e.key} d={e.d} fill="none" stroke={c} strokeWidth={isHot ? 2.6 : touch ? 2 : 1.4} markerEnd={`url(#dm-${isHot ? "r" : touch ? "a" : "n"})`}
-                  strokeDasharray={!isHot && seen === false ? "2 5" : undefined} opacity={hover && !touch ? 0.12 : isHot ? 1 : 0.85}
+                <path key={e.key} d={e.d} fill="none" stroke={c} strokeWidth={isHot ? 2.6 : imp ? 2.4 : touch ? 2 : 1.4} markerEnd={`url(#dm-${isHot ? "r" : touch ? "a" : "n"})`}
+                  strokeDasharray={imp ? "6 4" : !isHot && seen === false ? "2 5" : undefined} opacity={hover && !touch ? 0.12 : isHot ? 1 : 0.85}
                   className={cn(isHot && flowing && "dep-flow-rev")} data-testid="dep-edge" data-edge={e.key} data-hot={isHot} data-observed={seen === undefined ? "unknown" : String(seen)}>
                   <title>{`${label(byId[e.source])} calls ${label(byId[e.target])}`}</title>
                 </path>
@@ -126,22 +139,31 @@ export function DependencyMap({ topology, roles, hrefFor, observed, flowing, inv
             const role = roles[n.id];
             // Amber is for services Gemini named as affected, and, once an investigation has been accepted, for any service whose live health is degraded.
             const amber = role === "affected" || (investigated && !role && n.health === "degraded");
-            const word = role === "origin" ? "Likely origin" : role === "affected" ? "Affected" : HEALTH_WORD[n.health];
+            const needs = attention.includes(n.id) && !role;
+            // Four separate ideas, never merged: the health word and dot are what telemetry shows; "Suspected origin" / "Confirmed root cause" are
+            // the investigation's finding; "Affected" is a named consequence; "Investigate" (below) is only a prompt that nobody has looked yet.
+            const confirmed = role === "origin" && confirmedOrigin === n.id;
+            // observed (the service has its own alert) vs inferred (Gemini named it from the call graph; nothing was measured on it)
+            const finding = confirmed ? "Confirmed root cause" : role === "origin" ? "Suspected origin" : role === "affected" ? (n.is_alerting ? "Affected (observed)" : "Affected (inferred)") : null;
+            const word = finding ? `${HEALTH_WORD[n.health]} · ${finding}` : HEALTH_WORD[n.health];
             const tone = role === "origin" ? "text-crit" : amber ? "text-warn" : HEALTH_TEXT[n.health];
-            const dot = role === "origin" ? "bg-crit" : amber ? "bg-[#f59e0b]" : HEALTH_DOT[n.health];
+            const dot = HEALTH_DOT[n.health];
             return (
-              <Link key={n.id} href={hrefFor(n.id)} data-testid="dep-node" data-service={n.id} data-health={n.health} data-role={role ?? "none"} data-amber={amber}
+              <Link key={n.id} href={hrefFor(n.id)} data-testid="dep-node" data-service={n.id} data-health={n.health} data-role={role ?? "none"} data-amber={amber} data-attention={needs} data-impact={impact?.source === n.id ? "source" : impact && n.id in impact.reached ? "reached" : "none"} data-focus={focus === n.id}
                 aria-label={`${label(n)}: ${word}. Open service details`} draggable={false}
                 onMouseEnter={() => setHover(n.id)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(n.id)} onBlur={() => setHover(null)}
                 style={{ left: p.x - HN.W / 2, top: p.y - HN.H / 2, width: HN.W, height: HN.H }}
                 className={cn("absolute flex items-center gap-2 rounded-xl border px-2.5 transition-[opacity,box-shadow,border-color] duration-150 hover:shadow-lift",
-                  role === "origin" ? "border-crit bg-[#ffe9e9] shadow-[0_0_0_4px_rgba(239,68,68,0.16)]" : amber ? "border-[#e8b45c] bg-[#fff4de]" : "border-[#dbe5e7] bg-white shadow-card",
+                  role === "origin" ? "border-crit bg-[#ffe9e9] shadow-[0_0_0_4px_rgba(239,68,68,0.16)]" : needs ? (n.health === "failing" ? "border-crit" : "border-[#e8b45c]") : amber ? "border-[#e8b45c] bg-[#fff4de]" : "border-[#dbe5e7] bg-white shadow-card",
                   near && !near.has(n.id) && "opacity-35")}>
                 <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-white/80 text-accent ring-1 ring-black/5"><ServiceIcon node={n} className={cn("size-[17px]", role === "origin" && "text-crit")} strokeWidth={1.9} /></span>
                 <span className="min-w-0 flex-1 leading-tight">
                   <span className="block truncate text-[13px] font-semibold text-fg">{label(n)}</span>
                   <span className={cn("mt-0.5 flex items-center gap-1.5 text-[11.5px] font-medium", tone)}><span className={cn("size-2 shrink-0 rounded-full", dot)} />{word}</span>
                 </span>
+                {impact?.source === n.id && <span className="absolute -top-2.5 left-2 rounded-full bg-[#1f2937] px-2 py-px text-[10px] font-semibold uppercase tracking-wide text-white" data-testid="dep-fault-source" title="A fault was injected into this service.">Fault source</span>}
+            {impact && n.id in impact.reached && <span className="absolute -top-2.5 left-2 rounded-full border border-[#d97706] bg-white px-2 py-px text-[10px] font-semibold uppercase tracking-wide text-[#b45309]" data-testid="dep-impact-tag" title="Predicted from the call graph: this service calls the faulted one. Not measured. It shows Degraded only if it raises its own alert.">May be affected</span>}
+            {needs && <span className="absolute -top-2.5 right-2 rounded-full bg-[#b45309] px-2 py-px text-[10px] font-semibold uppercase tracking-wide text-white" data-testid="dep-alert-tag" title="This service has an alert of its own in an incident that has not been investigated. It is not identified as the cause.">Alerting</span>}
                 {role && <TriangleAlert className={cn("size-3.5 shrink-0", role === "affected" ? "text-[#d98a0b]" : "text-crit")} strokeWidth={2.3} aria-hidden />}
               </Link>
             );

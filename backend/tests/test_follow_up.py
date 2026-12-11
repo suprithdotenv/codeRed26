@@ -215,3 +215,41 @@ def test_failed_followup_answer_keeps_the_fetched_evidence_and_can_be_retried(cl
         db.close()
     inv = client.get(f"/api/v1/incidents/{iid}/investigation").json()
     assert [x["status"] for x in inv["rounds"]] == ["completed", "ai_unavailable", "completed"] and inv["status"] == "completed"
+
+
+def test_engineer_requests_pass_the_same_gate_then_continue_even_after_gemini_concluded(client, monkeypatch):
+    iid, calls, bodies, tr = setup(client, monkeypatch, [_reply(status="concluded"), _reply(status="concluded")])
+    db = SessionLocal()
+    try:
+        inc = db.get(Incident, iid)
+        I.investigate(db, _settings(), inc, get_topology(), transport=tr, sleep=lambda _: None, step=True)
+        st = I.follow_up_state(db, _settings(), iid)
+        assert st["can_continue"] is False and st["can_request_more"] is True and "paymentservice" in st["scope_services"] and "error_rate" in st["metrics"]
+        with pytest.raises(I.FollowUpError):                                                  # a request that fails the gate is refused
+            I.add_engineer_requests(db, _settings(), inc, get_topology(), [{"source": "kubectl", "service": "paymentservice", "reason": "run arbitrary things"}])
+        with pytest.raises(I.FollowUpError):
+            I.add_engineer_requests(db, _settings(), inc, get_topology(), [{"source": "loki", "service": "not-a-service", "contains": "x1", "reason": "outside the incident scope"}])
+        out = I.add_engineer_requests(db, _settings(), inc, get_topology(), [req(7)])
+        assert len(out["accepted"]) == 1 and calls == []                                       # recorded, NOT fetched yet
+        st = I.follow_up_state(db, _settings(), iid)
+        assert st["can_continue"] is True and st["pending"][0]["origin"] == "engineer"
+        res = I.continue_investigation(db, _settings(), inc, get_topology(), transport=tr, sleep=lambda _: None)
+        assert res["round"] == 2 and len(calls) == 1 and "timeout7" in calls[0]["contains"]
+    finally:
+        db.close()
+    assert "Connection pool exhaustion" in bodies[1]                                           # the earlier conclusion travels with the manual request
+
+
+def test_request_evidence_endpoint_validates_and_respects_hold_and_round_limit(client, monkeypatch):
+    iid, calls, bodies, tr = setup(client, monkeypatch, [_reply(status="concluded")])
+    db = SessionLocal()
+    try:
+        I.investigate(db, _settings(), db.get(Incident, iid), get_topology(), transport=tr, sleep=lambda _: None, step=True)
+    finally:
+        db.close()
+    u = f"/api/v1/incidents/{iid}/investigation/request-evidence"
+    assert client.post(u, json={"requests": [{"source": "shell", "service": "paymentservice", "reason": "not an allowed source"}]}).status_code == 422
+    assert client.post(u, json={"requests": [{"source": "loki", "service": "nope-svc", "contains": "ab", "reason": "outside the incident scope"}]}).status_code == 409
+    client.post(f"/api/v1/incidents/{iid}/investigation/hold", json={"action": "defer"})
+    assert client.post(u, json={"requests": [{"source": "loki", "service": "paymentservice", "contains": "ab", "reason": "while the investigation is deferred"}]}).status_code == 409
+    assert calls == []

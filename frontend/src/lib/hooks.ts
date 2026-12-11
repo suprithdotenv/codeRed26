@@ -1,6 +1,6 @@
 "use client";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "./api";
 import type { SourceName } from "./types";
 
@@ -35,6 +35,7 @@ export const useInvestigation = (id: string) =>
 export const useFollowUp = (id: string) => useQuery({ queryKey: ["follow-up", id], queryFn: () => api.followUp(id), enabled: !!id, refetchInterval: POLL });
 export const useRemediations = (id: string) => useQuery({ queryKey: ["rem", id], queryFn: () => api.remediations(id), refetchInterval: POLL });
 export const useDecisions = (id: string) => useQuery({ queryKey: ["decisions", id], queryFn: () => api.decisions(id), refetchInterval: POLL });
+export const useExecutions = (id: string) => useQuery({ queryKey: ["executions", id], queryFn: () => api.executions(id), refetchInterval: POLL });
 export const useRecovery = (id: string) => useQuery({ queryKey: ["recovery", id], queryFn: () => api.recovery(id), refetchInterval: 10_000 });
 export const useEvaluations = () => useQuery({ queryKey: ["evals"], queryFn: api.evaluations });
 export const useApiHealth = () => useQuery({ queryKey: ["api-health"], queryFn: api.health, refetchInterval: 30_000 });
@@ -47,7 +48,7 @@ export function useIncidentMutation<A>(id: string, fn: (a: A) => Promise<unknown
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
-    onSettled: () => { for (const k of ["incident", "incidents", "investigation", "evidence", "evidence-sources", "evidence-package", "lifecycle", "timeline", "rem", "decisions", "recovery", "follow-up", "overview"]) qc.invalidateQueries({ queryKey: [k] }); },
+    onSettled: () => { for (const k of ["incident", "incidents", "investigation", "evidence", "evidence-sources", "evidence-package", "lifecycle", "timeline", "rem", "decisions", "recovery", "follow-up", "executions", "overview"]) qc.invalidateQueries({ queryKey: [k] }); },
   });
 }
 
@@ -92,3 +93,10 @@ export const useExplorerTraces = (params: Record<string, string>, on: boolean) =
   useQuery({ queryKey: ["ex", "traces", params], queryFn: () => api.explorerTraces(params), refetchInterval: live(on, 10_000), placeholderData: keepPreviousData });
 export const useExplorerTrace = (id: string | null) =>
   useQuery({ queryKey: ["ex", "trace", id], queryFn: () => api.explorerTrace(id!), enabled: !!id, retry: false });
+
+/** The current time, refreshed every 30 s, so render code never calls Date.now() itself. */
+export function useNow(everyMs = 30_000) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), everyMs); return () => clearInterval(t); }, [everyMs]);
+  return now;
+}

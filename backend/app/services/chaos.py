@@ -157,6 +157,12 @@ class KubeClient:
         """The write proxy must be reachable BEFORE an experiment is created (a GET through it, impersonating the SA)."""
         self._call("GET", f"{self.write_url}/apis/apps/v1/namespaces/{NS}/deployments/frontend")
 
+    def can_i(self, verb: str, resource: str, name: str) -> bool:
+        """Ask the API server whether the WRITE identity may do this (SelfSubjectAccessReview through the impersonating proxy). Reads nothing sensitive."""
+        body = {"apiVersion": "authorization.k8s.io/v1", "kind": "SelfSubjectAccessReview",
+                "spec": {"resourceAttributes": {"namespace": NS, "verb": verb, "group": "apps", "resource": resource, "name": name}}}
+        return bool(self._call("POST", f"{self.write_url}/apis/authorization.k8s.io/v1/selfsubjectaccessreviews", json=body).get("status", {}).get("allowed"))
+
     # writes (the only ones the controller has)
     def patch_deployment(self, name: str, body: dict) -> dict:
         return self._call("PATCH", f"{self.write_url}/apis/apps/v1/namespaces/{NS}/deployments/{name}", json=body,

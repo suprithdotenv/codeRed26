@@ -100,4 +100,5 @@ def summary(db: Session, s: Settings, inc: Incident, live: dict[str, dict] | Non
     fresh = E.freshness(db, inc)
     return {"incident_id": inc.id, "sources": out, "collecting": collecting, "stale": fresh["stale"], "collected_at": fresh["collected_at"],
             "gemini": {"available": ok, "detail": why, "model": s.gemini_model if ok else None},
+            "simulated_scenario": __import__("app.services.evidence", fromlist=["fixture_name"]).fixture_name(s),
             "max_prompt_chars": s.max_prompt_chars}

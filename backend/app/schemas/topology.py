@@ -15,6 +15,11 @@ class ServiceNode(BaseModel):
     callers: list[str]  # services that call this one (they see its failures)
     callees: list[str]  # services this one calls (its dependencies)
     active_incident_ids: list[str] = []
+    # OBSERVED: this service has its own alert(s), re-seen within the freshness window. `alert_signals` are those alerts (metric, value, trigger).
+    is_alerting: bool = False
+    alert_signals: list[dict] = []
+    # STRUCTURAL: why it is the incident's suspected origin (deepest alerting service in the declared graph), and how strong its own signal is.
+    origin_basis: str | None = None
 
 
 class ServiceEdge(BaseModel):

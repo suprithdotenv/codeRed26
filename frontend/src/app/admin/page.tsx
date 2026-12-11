@@ -8,6 +8,7 @@ import { Card, DistributionBar, Empty, Notice, PageHead, Problem, Section, Sheet
 import { C } from "@/lib/palette";
 import { Rail, RailItem, StepTrack, type Step } from "@/components/ui/thread";
 import { api, ApiError } from "@/lib/api";
+import { InjectionProgressView, useInjection } from "@/components/domain/InjectionProgress";
 import { useAdminAudit, useAdminCluster, useAdminExperiments, useAdminMutation, useAdminScenarios, useAdminStatus } from "@/lib/hooks";
 import type { ClusterService, Experiment, ScenarioDef } from "@/lib/types";
 import { cn, fmtDur, fmtTime } from "@/lib/utils";
@@ -53,6 +54,7 @@ export default function AdminPage() {
   const d = cluster.data;
   const healthy = d?.services.filter((s) => s.state === "healthy").length ?? 0;
   const items = hist.data?.items ?? [];
+  const inj = useInjection();
   const ran = items.filter((e) => e.started_at);
 
   return (
@@ -78,6 +80,7 @@ export default function AdminPage() {
       <Tabs label="Control center sections" value={tab} onChange={setTab} tabs={[
         { id: "run", label: active ? "Live run" : "Run an experiment" }, { id: "history", label: "History", count: hist.data?.items.length },
         { id: "cluster", label: "Cluster" }, { id: "audit", label: "Audit log" }]} />
+      {inj && <div className="pt-6" data-testid="inject-panel"><InjectionProgressView p={inj} /></div>}
       <div className="pt-6">
         {tab === "run" && (active ? <LiveRun exp={active} /> : (
           <>
@@ -269,10 +272,19 @@ function ConfirmDialog({ sc, target, dur, vals, onClose }: { sc: ScenarioDef; ta
   const [ack, setAck] = useState(false);
   const start = useAdminMutation(() => api.adminStart({ scenario: sc.id, target, duration_s: dur, params: vals, confirm: true, confirm_target: typed }));
   const ok = typed === target && ack;
+  const inj = useInjection();
+  const mine = start.data as Experiment | undefined;
+  const p = start.isSuccess && inj && (!mine || inj.experiment_id === mine.id) ? inj : null;
+  const submitted = start.isPending || start.isSuccess;
+  // The click closes the confirmation and turns this dialog into the progress view immediately; the button cannot be pressed twice.
   return (
-    <Modal title="Inject a real fault?" tone="danger" onClose={onClose}
-      footer={<><button className="btn btn-quiet" onClick={onClose}>Cancel</button>
-        <button disabled={!ok || start.isPending} onClick={() => start.mutate(undefined, { onSuccess: onClose })} className="btn btn-danger">{start.isPending && <Loader2 className="size-4 animate-spin" />}Inject fault</button></>}>
+    <Modal title={submitted ? "Fault injection" : "Inject a real fault?"} tone="danger" onClose={onClose}
+      footer={submitted ? <><button className="btn btn-quiet" onClick={onClose} data-testid="inject-close">{p?.outcome === "running" || start.isPending ? "Continue in background" : "Close"}</button></>
+        : <><button className="btn btn-quiet" onClick={onClose}>Cancel</button>
+        <button disabled={!ok} onClick={() => start.mutate(undefined)} className="btn btn-danger" data-testid="inject-submit">Inject fault</button></>}>
+      {submitted && <div className="-mx-1 mb-4"><InjectionProgressView p={p} pending={start.isPending || !p} compact /></div>}
+      {start.error && <p role="alert" className="mb-3 rounded-lg bg-crit-soft px-3 py-2 text-[13.5px] text-crit">{msg(start.error)}</p>}
+      {!submitted && <>
       <dl className="space-y-1.5 rounded-lg bg-tint px-4 py-3 text-[14px]">
         <div className="flex justify-between gap-4"><dt className="text-muted">Fault</dt><dd>{sc.label}</dd></div>
         <div className="flex justify-between gap-4"><dt className="text-muted">Target</dt><dd className="id">{target}</dd></div>
@@ -283,7 +295,7 @@ function ConfirmDialog({ sc, target, dur, vals, onClose }: { sc: ScenarioDef; ta
       <label className="mt-4 block"><span className="field-label">Type <span className="id text-fg">{target}</span> to confirm</span>
         <input aria-label="Type the service name to confirm" autoFocus className="input id" value={typed} onChange={(e) => setTyped(e.target.value)} /></label>
       <label className="mt-3 flex items-start gap-2.5 text-[13.5px] text-muted"><input type="checkbox" className="mt-1" checked={ack} onChange={(e) => setAck(e.target.checked)} /><span>I understand this will degrade <span className="id">{target}</span> on the running cluster.</span></label>
-      {start.error && <p role="alert" className="mt-3 rounded-lg bg-crit-soft px-3 py-2 text-[13.5px] text-crit">{msg(start.error)}</p>}
+      </>}
     </Modal>
   );
 }

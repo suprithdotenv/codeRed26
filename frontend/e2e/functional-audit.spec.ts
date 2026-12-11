@@ -117,14 +117,14 @@ test.describe("navigation and global controls", () => {
 });
 
 test.describe("incident detail controls", () => {
-  test("all four tabs switch and keep the URL in step; Copy puts the exact evidence ID on the clipboard", async ({ page, context, browserName }) => {
+  test("all three tabs switch and keep the URL in step; Copy puts the exact evidence ID on the clipboard", async ({ page, context, browserName }) => {
     test.skip(browserName !== "chromium", "clipboard permission API");
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     const all = (await apiJson("/incidents")).items;
     const withEvidence = all.find((i: any) => i.id === "INC-005") ?? all[0];
     await page.goto(`/incidents/${withEvidence.id}`);
     await settle(page);
-    for (const [name, key] of [["Timeline", "timeline"], ["Evidence", "evidence"], ["Response", "response"], ["Details", "summary"]] as const) {
+    for (const [name, key] of [["Timeline", "timeline"], ["Evidence", "evidence"], ["Details", "summary"]] as const) {
       await page.getByRole("tab", { name: new RegExp(`^${name}`) }).click();
       await expect(page).toHaveURL(new RegExp(`tab=${key}`));
       await expect(page.getByRole("tab", { name: new RegExp(`^${name}`) })).toHaveAttribute("aria-selected", "true");

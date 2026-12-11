@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 /* eslint-disable @typescript-eslint/no-explicit-any -- the e2e checks read untyped JSON straight from the API */
 import { expect, type Page } from "@playwright/test";
 
@@ -23,8 +25,15 @@ export async function settle(page: Page) {
   await page.waitForTimeout(800);
 }
 
+/** The API token when the server requires one: from TRACE_API_TOKEN, else the local token file the hosting setup writes. Never logged. */
+function token(): string | undefined {
+  if (process.env.TRACE_API_TOKEN) return process.env.TRACE_API_TOKEN;
+  try { return readFileSync(join(__dirname, "..", "..", ".run", "api.token"), "utf8").trim() || undefined; } catch { return undefined; }
+}
+
 export async function apiJson<T = any>(path: string): Promise<T> {
-  const r = await fetch(API + path);
+  const t = token();
+  const r = await fetch(API + path, t ? { headers: { Authorization: `Bearer ${t}` } } : undefined);
   if (!r.ok) throw new Error(`${path} -> ${r.status}`);
   return r.json() as Promise<T>;
 }

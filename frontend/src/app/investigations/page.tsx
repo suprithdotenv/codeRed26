@@ -127,7 +127,7 @@ function Conversation({ id, inv, invError, prompts, maxRounds, starting, startEr
       <header className="mx-auto mb-6 w-full max-w-[820px] border-b border-line pb-4" data-testid="investigation-header">
         <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
           <span className="id rounded-md bg-tint px-2 py-0.5 text-muted">{id}</span>
-          {d && <IncidentState status={d.status} />}{d && <SeverityStatus severity={d.severity} />}
+          {d && <IncidentState status={d.status} recovery={d.recovery_status} note={d.resolution_note} />}{d && <SeverityStatus severity={d.severity} />}
           <span className="inline-flex items-center gap-1.5 rounded-full bg-ai-soft px-2.5 py-0.5 font-semibold text-ai"><GeminiSparkle className={cn("size-3", status === "running" && "sparkle-glow")} />AI investigation{status ? ` · ${status.replace(/_/g, " ")}` : ""}</span>
         </div>
         <div className="mt-2 flex flex-wrap items-start justify-between gap-3">

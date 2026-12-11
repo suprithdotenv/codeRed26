@@ -4,26 +4,25 @@ import type { ServiceNode } from "@/lib/types";
 import { C } from "@/lib/palette";
 import { fmtNum } from "@/lib/utils";
 
-/** How a service is drawn. The suspected origin is its own kind so it can never be mistaken for an ordinary failing slice. */
-export type SliceKind = "origin" | "affected" | "degraded" | "healthy" | "unknown";
+/** How a service is drawn: ONLY from what its own telemetry shows. The structural guesses (suspected origin, "downstream affected") are inferred from the
+ *  call graph, so they never colour a slice; a service that is healthy is drawn healthy however it is connected to an incident. */
+export type SliceKind = "failing" | "degraded" | "healthy" | "unknown";
 export function sliceKind(n: ServiceNode): SliceKind {
-  if (n.is_suspected_origin) return "origin";
-  if (n.health === "failing" || n.is_downstream_affected) return "affected";
+  if (n.health === "failing") return "failing";
   if (n.health === "degraded") return "degraded";
   if (n.health === "healthy") return "healthy";
   return "unknown";
 }
-export const KIND_WORD: Record<SliceKind, string> = { origin: "Failing · likely origin", affected: "Failing / affected", degraded: "Degraded", healthy: "Healthy", unknown: "No telemetry" };
+export const KIND_WORD: Record<SliceKind, string> = { failing: "Failing", degraded: "Degraded", healthy: "Healthy", unknown: "No telemetry" };
 
 /** Face (light, dark end of the gradient), side wall and ink for labels. The origin is flat: one face colour, no sheen. */
 const LOOK: Record<SliceKind, { top: [string, string]; wall: string; end: string; ink: string; lead: string }> = {
-  origin: { top: [C.crit, C.crit], wall: C.critDeep, end: "#7f1717", ink: C.crit, lead: C.crit },
-  affected: { top: ["#f0c3cc", "#dc97a5"], wall: "#a8566a", end: "#8f4658", ink: "#9b2340", lead: "#d495a3" },
+  failing: { top: [C.crit, C.crit], wall: C.critDeep, end: "#7f1717", ink: C.crit, lead: C.crit },
   degraded: { top: ["#fbe2b0", "#f2c777"], wall: "#c68a2b", end: "#a87220", ink: C.warnInk, lead: "#e6b25a" },
   healthy: { top: ["#d4f8e2", "#a9ecc6"], wall: "#2ec891", end: "#22a676", ink: C.okInk, lead: "#8fdcb5" },
   unknown: { top: ["#eef2f3", "#d9e1e3"], wall: "#aebbbe", end: "#97a6aa", ink: "#54686e", lead: "#bcc8cb" },
 };
-const ORDER: SliceKind[] = ["origin", "affected", "degraded", "unknown", "healthy"];
+const ORDER: SliceKind[] = ["failing", "degraded", "unknown", "healthy"];
 
 const W = 960, CX = 480, CY = 262, R = 196, RI = 106, K = 0.52, DEPTH = 40;
 const VB_TOP = Math.round(CY - R * K - 74), VB_H = Math.round(2 * R * K + DEPTH + 160);
@@ -66,7 +65,7 @@ export function ServicesPie({ data, selected, onSelect, compact, centerFallback 
     return sorted.map((d, i) => { const a0 = start + i * step, a1 = a0 + step, m = (a0 + a1) / 2; return { ...d, a0, a1, m }; });
   }, [data]);
   const focus = hover ?? selected;
-  const lift = (id: string, kind: SliceKind) => (id === focus ? 18 : kind === "origin" ? 10 : 0);
+  const lift = (id: string, kind: SliceKind) => (id === focus ? 18 : kind === "failing" ? 10 : 0);
   const off = (m: number, d: number) => ({ ox: Math.cos(m) * d, oy: Math.sin(m) * d * K - (d ? 5 : 0) });
 
   // Callout labels: a short radial leader, then a horizontal run to a column on each side. Overlaps on one side are pushed apart.
@@ -86,7 +85,7 @@ export function ServicesPie({ data, selected, onSelect, compact, centerFallback 
   const vb = compact ? `${CX - R - 24} ${CY - R * K - 40} ${2 * R + 48} ${2 * R * K + DEPTH + 70}` : `0 ${VB_TOP} ${W} ${VB_H}`;
 
   const drawSlice = (s: (typeof slices)[number], parts: "back" | "front" | "all") => {
-    const L = LOOK[s.kind]; const d = lift(s.node.id, s.kind); const { ox, oy } = off(s.m, d); const flat = s.kind === "origin";
+    const L = LOOK[s.kind]; const d = lift(s.node.id, s.kind); const { ox, oy } = off(s.m, d); const flat = s.kind === "failing";
     const lifted = d > 0;
     return (
       <g key={`${s.node.id}-${parts}`} className="pie-slice" pointerEvents="none" data-slice={s.node.id} data-kind={s.kind}>
@@ -108,7 +107,7 @@ export function ServicesPie({ data, selected, onSelect, compact, centerFallback 
   return (
     <svg viewBox={vb} className="h-auto w-full select-none" role="group" aria-label="Services pie: one slice per service, coloured by state">
       <defs>
-        {(Object.keys(LOOK) as SliceKind[]).filter((k) => k !== "origin").map((k) => (
+        {(Object.keys(LOOK) as SliceKind[]).filter((k) => k !== "failing").map((k) => (
           <linearGradient key={k} id={`pie-g-${k}`} x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor={LOOK[k].top[0]} /><stop offset="100%" stopColor={LOOK[k].top[1]} /></linearGradient>))}
         <linearGradient id="pie-sheen" x1="0" y1="0" x2="0.6" y2="1"><stop offset="0%" stopColor="#fff" stopOpacity={0.55} /><stop offset="45%" stopColor="#fff" stopOpacity={0.08} /><stop offset="100%" stopColor="#fff" stopOpacity={0} /></linearGradient>
         <radialGradient id="pie-floor" cx="0.5" cy="0.4" r="0.7"><stop offset="0%" stopColor="#f6f8f9" /><stop offset="100%" stopColor="#d7dfe2" /></radialGradient>
@@ -135,9 +134,9 @@ export function ServicesPie({ data, selected, onSelect, compact, centerFallback 
         const on = s.node.id === focus;
         return (
           <g key={`lab-${s.node.id}`} pointerEvents="none" opacity={focus && !on ? 0.55 : 1} data-label={s.node.id}>
-            <path d={`M${sx.toFixed(1)},${sy.toFixed(1)} L${l.ex.toFixed(1)},${l.y.toFixed(1)} L${colX},${l.y.toFixed(1)}`} fill="none" stroke={s.kind === "origin" ? C.crit : L.lead} strokeWidth={on || s.kind === "origin" ? 1.6 : 1.1} />
-            <circle cx={sx} cy={sy} r={3} fill={s.kind === "origin" ? C.crit : L.ink} />
-            <text x={colX + (l.right ? 4 : -4)} y={l.y - 5} textAnchor={l.right ? "start" : "end"} fontSize={14} fontWeight={650} fill={s.kind === "origin" ? C.crit : C.ink}>{s.label}</text>
+            <path d={`M${sx.toFixed(1)},${sy.toFixed(1)} L${l.ex.toFixed(1)},${l.y.toFixed(1)} L${colX},${l.y.toFixed(1)}`} fill="none" stroke={s.kind === "failing" ? C.crit : L.lead} strokeWidth={on || s.kind === "failing" ? 1.6 : 1.1} />
+            <circle cx={sx} cy={sy} r={3} fill={s.kind === "failing" ? C.crit : L.ink} />
+            <text x={colX + (l.right ? 4 : -4)} y={l.y - 5} textAnchor={l.right ? "start" : "end"} fontSize={14} fontWeight={650} fill={s.kind === "failing" ? C.crit : C.ink}>{s.label}</text>
             <text x={colX + (l.right ? 4 : -4)} y={l.y + 13} textAnchor={l.right ? "start" : "end"} fontSize={12.5} fontFamily="var(--font-mono)" fill={L.ink}>{s.latency != null ? `${fmtNum(s.latency, s.latency < 10 ? 1 : 0)} ms` : "no data"}</text>
           </g>
         );

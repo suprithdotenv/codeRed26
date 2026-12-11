@@ -67,7 +67,7 @@ export function Lifecycle({ id }: { id: string }) {
       <p className="t-meta mt-5 border-t border-line pt-3" data-testid="lifecycle-intervals">
         Where the time goes: Prometheus scrapes every {i.scrape_interval_s ?? "?"} s and evaluates its alert rules every {i.evaluation_interval_s ?? "?"} s; error rate is a {i.rate_window_s} s rate, so it needs failed requests to build up
         (the rule also needs at least 3 failed calls in that minute, so a service that receives few requests takes longer); TRACE asks Prometheus for firing alerts every {i.worker_alert_poll_s} s and runs its statistical checks every {i.worker_poll_s} s. No delay is added on purpose.
-        Recovery is not run by TRACE: an engineer applies the approved action, then TRACE verifies it from telemetry. Generated {fmtTime(d.generated_at)}.
+        Recovery is never assumed: an approved action is applied (by an engineer, or by TRACE only if an engineer explicitly executed it), then TRACE verifies it from telemetry. Generated {fmtTime(d.generated_at)}.
       </p>
     </Card>
   );

@@ -105,9 +105,9 @@ export default function ServicesPage() {
   }, [mon.data]);
   const pie: PieDatum[] = useMemo(() => nodes.map((n) => ({ node: n, kind: sliceKind(n), latency: latency[n.id] ?? null, label: shortLabel(n) })), [nodes, latency]);
   const count = (h: ServiceHealth) => nodes.filter((n) => n.health === h).length;
-  const attention = pie.filter((d) => d.kind === "origin" || d.kind === "affected" || d.kind === "degraded").length;
-  const origin = pie.find((d) => d.kind === "origin");
-  const shownId = picked ?? origin?.node.id ?? null;
+  const attention = pie.filter((d) => d.kind === "failing" || d.kind === "degraded").length;      // the same count as the Failing and Degraded tiles
+  const worst = pie.find((d) => d.kind === "failing") ?? pie.find((d) => d.kind === "degraded");
+  const shownId = picked ?? worst?.node.id ?? null;
 
   const match = (n: ServiceNode) => (filter === "all" || (filter === "attention" ? n.health === "failing" || n.health === "degraded" : n.health === filter))
     && (!text || `${n.label} ${n.id}`.toLowerCase().includes(text.toLowerCase()));
@@ -151,13 +151,13 @@ export default function ServicesPage() {
                   {isLoading ? <Skeleton className="my-6 h-[360px]" /> : !nodes.length ? <Empty title="No services">The topology returned no services.</Empty> : (
                     <div className="mx-auto max-w-[980px]">
                       <ServicesPie data={pie} selected={shownId} onSelect={(id) => setPicked(id)} compact={phone}
-                        centerFallback={{ kicker: origin ? "Failing · likely origin" : attention ? "Needs attention" : count("unknown") === nodes.length ? "No telemetry" : "All services", title: `${nodes.length} services`, sub: attention ? `${attention} need attention` : count("unknown") === nodes.length ? "health unknown" : "all healthy" }} />
+                        centerFallback={{ kicker: pie.some((d) => d.kind === "failing") ? "Failing" : attention ? "Needs attention" : count("unknown") === nodes.length ? "No telemetry" : "All services", title: `${nodes.length} services`, sub: attention ? `${attention} need attention` : count("unknown") === nodes.length ? "health unknown" : "all healthy" }} />
                     </div>
                   )}
                 </div>
                 <div className="space-y-3 px-4 pb-4 sm:px-6 sm:pb-5">
                   <SelectedLine d={pie.find((d) => d.node.id === shownId)} onOpen={(id) => go({ s: id })} />
-                  <p className="t-meta">Each slice is one service, so slice size encodes no metric. Labels show p95 latency from Prometheus where it was measured{mon.isError || mon.data?.problems.length ? "; it is unavailable right now, so every label reads “no data”" : ""}. Red marks the suspected origin of an active incident and appears only while one exists.</p>
+                  <p className="t-meta">Each slice is one service, so slice size encodes no metric. Labels show p95 latency from Prometheus where it was measured{mon.isError || mon.data?.problems.length ? "; it is unavailable right now, so every label reads “no data”" : ""}. Colour is each service’s own telemetry: red is failing, amber is degraded. Position in the call graph never colours a slice.</p>
                 </div>
               </Card>
               <h2 className="t-h2 mb-3 mt-6">Service health</h2>

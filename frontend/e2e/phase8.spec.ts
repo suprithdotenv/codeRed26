@@ -16,7 +16,7 @@ async function mockIncidents(page: Page, inv: Record<string, Inv>, opts: { delay
   const list = (await apiJson("/incidents")).items; const real = list[0];
   const detail = await apiJson(`/incidents/${real.id}`);
   const src = await apiJson(`/incidents/${real.id}/evidence/sources`);
-  const mk = (id: string, svc: string, n: number) => ({ ...real, id, service: svc, title: `${svc} failure`, activity: opts.activity ?? "live", status: "open", severity: "critical", first_detected_at: `2026-12-10T19:0${n}:00Z`, last_updated_at: `2026-12-10T19:0${n}:30Z` });
+  const mk = (id: string, svc: string, n: number) => ({ ...real, id, service: svc, title: `${svc} failure`, activity: opts.activity ?? "live", dismissed_at: null, acknowledged_at: null, needs_investigation: (opts.activity ?? "live") === "live", status: "open", severity: "critical", first_detected_at: `2026-12-10T19:0${n}:00Z`, last_updated_at: `2026-12-10T19:0${n}:30Z` });
   const items = [mk("INC-901", "checkoutservice", 3), mk("INC-902", "cartservice", 1)];
   await page.route(/\/api\/v1\/incidents(\?.*)?$/, (r) => r.fulfill({ json: { ...(list.length ? { total: 2, raw_alerts: 0 } : {}), items } }));
   for (const it of items) {
@@ -50,7 +50,7 @@ test.describe("MOCKED: the map's three states and the nine scenarios", () => {
     expect(none(await roleMap(page))).toBe(true);
     expect(await hotEdges(page)).toEqual([]);
     await expect(page.getByTestId("dep-no-conclusion")).toBeVisible();
-    await expect(page.getByTestId("dep-map")).not.toContainText("Likely origin");
+    await expect(page.getByTestId("dep-map")).not.toContainText(/Suspected origin|Confirmed root cause|Likely origin/);
     await expect(page.getByTestId("dep-node")).toHaveCount((await apiJson("/topology")).nodes.length);
   });
 
@@ -60,7 +60,7 @@ test.describe("MOCKED: the map's three states and the nine scenarios", () => {
     await expect(page.getByTestId("dep-investigating")).toContainText("INC-901");
     expect(none(await roleMap(page))).toBe(true);
     expect(await hotEdges(page)).toEqual([]);
-    await expect(page.getByTestId("dep-map")).not.toContainText("Likely origin");
+    await expect(page.getByTestId("dep-map")).not.toContainText(/Suspected origin|Confirmed root cause|Likely origin/);
   });
 
   test("3. Gemini identifies Checkout: highlighted only AFTER the successful response, with the right red arrow", async ({ page }) => {
@@ -154,7 +154,7 @@ test.describe("MOCKED: the map's three states and the nine scenarios", () => {
     await mockIncidents(page, { "INC-901": completed("checkoutservice"), "INC-902": notStarted }, { activity: "quiet" });
     await page.goto("/"); await settle(page);
     expect(none(await roleMap(page))).toBe(true);
-    await expect(page.getByTestId("dep-no-conclusion")).toContainText("not alerting now");
+    await expect(page.getByTestId("main-incident")).toHaveCount(0);           // a quiet incident is not an alert: the alert area stays blank
     await page.goto("/?i=INC-901"); await settle(page);
     await expect(page.locator("[data-testid=dep-node][data-service=checkoutservice]")).toHaveAttribute("data-role", "origin");
     await expect(page.getByTestId("dep-quiet-note")).toBeVisible();
@@ -164,7 +164,8 @@ test.describe("MOCKED: the map's three states and the nine scenarios", () => {
 test.describe("LIVE: the stale-default bug", () => {
   test("with the real data, the default Overview never paints an old incident's conclusion onto live health", async ({ page }) => {
     await page.goto("/"); await settle(page);
-    const shown = await page.getByTestId("main-incident").getAttribute("data-incident");
+    const card = page.getByTestId("main-incident");
+    const shown = (await card.count()) ? await card.getAttribute("data-incident") : null;   // the alert area is blank when nothing is alerting
     test.skip(!shown, "no open incident");
     const [inc, inv] = await Promise.all([apiJson(`/incidents/${shown}`), apiJson(`/incidents/${shown}/investigation`)]);
     const roles = await roleMap(page);

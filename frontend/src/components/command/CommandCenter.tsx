@@ -1,9 +1,13 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ArrowRight, Boxes, CheckCircle2, ShieldAlert, Siren, Sparkles, TriangleAlert, Activity } from "lucide-react";
-import { useCallback, useMemo } from "react";
-import { useEdgeCheck, useEvidenceSources, useIncident, useIncidents, useInvestigation, useOverview, useTopology } from "@/lib/hooks";
+import { ArrowRight, Boxes, Check, CheckCircle2, ShieldAlert, Siren, Sparkles, TriangleAlert, Activity } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ResolveIncident } from "@/components/domain/ResolveIncident";
+import { useEdgeCheck, useEvidenceSources, useIncident, useIncidents, useInvestigation, useNow, useOverview, useTopology } from "@/lib/hooks";
+import { api } from "@/lib/api";
+import { useLive } from "@/lib/live";
+import { useQueryClient } from "@tanstack/react-query";
 import { rolesFromInvestigation, SOURCE_LABEL } from "@/lib/graph";
 import { isActive, isLive, isQuiet, liveThenSeverity, SEV_BAR } from "@/lib/incident";
 import { useNewIds } from "@/lib/useNewIds";
@@ -23,13 +27,39 @@ function useIncidentParam() {
  *  Detail lives on its own page: the incident page (investigation, evidence, recovery), Monitoring (metrics, detection activity), System (sources). */
 export function CommandCenter() {
   const { i: urlInc, set } = useIncidentParam();
+  const [leaving, setLeaving] = useState<{ id: string; refresh: () => void } | null>(null);   // a just-resolved incident, playing its exit before data reloads
+  useEffect(() => {   // if the exit animation never reports its end (tab hidden, style blocked), still reload the data
+    if (!leaving) return;
+    const t = setTimeout(() => { leaving.refresh(); setLeaving(null); }, 1200);
+    return () => clearTimeout(t);
+  }, [leaving]);
+  const [dismissing, setDismissing] = useState<string | null>(null);     // the card that is sliding out to the left after the checkmark
+  const qc = useQueryClient(); const live = useLive();
+  const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const topo = useTopology(); const incidents = useIncidents(); const ov = useOverview(); const edgeCheck = useEdgeCheck();
   const observed = useMemo(() => Object.fromEntries((edgeCheck.data?.edges ?? []).map((e) => [`${e.source}->${e.target}`, e.observed])), [edgeCheck.data]);
   const all = useMemo(() => incidents.data?.items ?? [], [incidents.data]);
   const active = useMemo(() => all.filter(isActive).sort(liveThenSeverity), [all]);
   const liveList = useMemo(() => active.filter(isLive), [active]);
   const quietList = useMemo(() => active.filter(isQuiet), [active]);
-  const incId = (urlInc && active.some((i) => i.id === urlInc) ? urlInc : null) ?? active[0]?.id ?? null;
+  // The alert area shows only active incidents the engineer has not dismissed. A dismissed incident stays open and listed, and its services stay
+  // coloured: the map reads topology, never this list. Picking one on purpose (?i=) still opens it.
+  const shown = useMemo(() => active.filter((i) => !i.dismissed_at && (isLive(i) || i.needs_investigation)), [active]);   // an alert is something alerting now or uninvestigated, never an old quiet incident promoted into the gap
+  const incId = (urlInc && active.some((i) => i.id === urlInc) ? urlInc : null) ?? shown[0]?.id ?? null;
+  const dismiss = async (id: string) => {
+    try { await api.incidentAction(id, "dismiss", { actor: "engineer" }); } catch { return; }
+    if (reduced) { qc.invalidateQueries({ queryKey: ["incidents"] }); qc.invalidateQueries({ queryKey: ["incident"] }); } else setDismissing(id);
+  };
+  // predicted reach of an injected fault: reached steps by the clock, so a reload or another page shows the same place in the cascade
+  const prop = live.state?.propagation ?? null;
+  const tick = useNow(1000);
+  const impact = useMemo(() => {
+    if (!prop) return null;
+    const t = tick;
+    const reached: Record<string, string> = {};
+    for (const st of prop.steps) if (st.reach_at && new Date(st.reach_at).getTime() <= t + 150 || st.reached) reached[st.service] = st.via;
+    return { source: prop.source, reached };
+  }, [prop, tick]);
   const incQ = useIncident(incId ?? ""); const invQ = useInvestigation(incId ?? ""); const srcQ = useEvidenceSources(incId);
   const inc = incId ? incQ.data : undefined;
   const nodes = useMemo(() => topo.data?.nodes ?? [], [topo.data]);
@@ -62,6 +92,11 @@ export function CommandCenter() {
   const health = !nodes.length ? "—" : unknownAll ? "Unknown" : bad ? `${bad} need${bad === 1 ? "s" : ""} attention` : "Healthy";
   const href = (id: string) => `/services/${id}${incId ? `?i=${incId}` : ""}`;
   const incLive = inc?.activity === "live";
+  const shaking = !!inc && isActive(inc) && inc.needs_investigation && !inc.acknowledged_at && !inc.dismissed_at;   // repeats until the engineer acknowledges, dismisses or investigates
+  // An incident that needs a first investigation: active, none started, and either alerting now or detected in the last 30 minutes.
+  // This is the ONLY condition that animates anything; it ends the moment an investigation starts (status leaves "not_started").
+  // Defined once, on the server (incident.needs_investigation); the view only agrees with it while no investigation is running.
+  const needsInvestigation = !!inc && inc.needs_investigation && invQ.data?.status === "not_started";
   const first = inc ? [...inc.alerts].sort((a, b) => a.detected_at.localeCompare(b.detected_at))[0] : undefined;
   const top = invQ.data?.status === "completed" ? invQ.data.hypotheses[0] : undefined;
   const srcs = srcQ.data?.sources ?? [];
@@ -76,7 +111,9 @@ export function CommandCenter() {
   );
 
   const incidentCard = (
-    <section className={cn("card overflow-hidden", inc && newIncidents.has(inc.id) && "alert-shake")} aria-label="Incident needing attention" data-testid="main-incident" data-incident={inc?.id ?? ""}>
+    <section onAnimationEnd={(e) => { if (e.target === e.currentTarget && e.animationName === "card-dismiss") { setDismissing(null); qc.invalidateQueries({ queryKey: ["incidents"] }); qc.invalidateQueries({ queryKey: ["incident"] }); return; } if (e.target === e.currentTarget && leaving) { leaving.refresh(); setLeaving(null); } }}
+    className={cn("card relative overflow-hidden", dismissing && dismissing === inc?.id && "card-dismiss", leaving && leaving.id === inc?.id && "incident-leave", shaking && "card-attention", needsInvestigation && "border-crit/50")} aria-label="Incident needing attention" data-shaking={shaking} data-testid="main-incident" data-incident={inc?.id ?? ""} data-needs-investigation={needsInvestigation}>
+      {inc && <button type="button" onClick={() => dismiss(inc.id)} disabled={!!dismissing} className="absolute right-3 top-3.5 z-10 grid size-9 place-items-center rounded-full border border-line bg-white text-ok shadow-sm transition hover:bg-ok-soft focus-visible:outline-2" aria-label={`Acknowledge and dismiss ${inc.id} from the Overview`} title="Acknowledge and dismiss from Overview. The incident stays open and the services keep their state." data-testid="dismiss-incident"><Check className="size-5" strokeWidth={2.6} /></button>}
       <div className={cn("h-1", incLive ? "bg-crit" : inc ? "bg-warn-bright" : "bg-ok-bright")} aria-hidden />
       <div className="p-5">
         {!incidents.data ? (incidents.isError ? <p className="text-[14px] text-dim">Incidents could not be read from the API.</p> : <Skeleton className="h-28" />) : !inc ? (
@@ -84,11 +121,12 @@ export function CommandCenter() {
         ) : (
           <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
             <div className="min-w-0 max-w-[820px]">
-              <div className="flex flex-wrap items-center gap-2"><SeverityStatus severity={inc.severity} /><span className="id rounded-full bg-tint px-2.5 py-0.5 text-muted">{inc.id}</span><IncidentState status={inc.status} /><ActivityTag activity={inc.activity} /></div>
+              <div className="flex flex-wrap items-center gap-2"><SeverityStatus severity={inc.severity} /><span className="id rounded-full bg-tint px-2.5 py-0.5 text-muted">{inc.id}</span><IncidentState status={inc.status} recovery={inc.recovery_status} note={inc.resolution_note} /><ActivityTag activity={inc.activity} /></div>
               <h2 className="mt-2 text-[21px] font-bold leading-snug tracking-tight">{inc.title}</h2>
+              {needsInvestigation && <p className="mt-1.5 flex items-center gap-2 text-[13.5px] font-medium text-crit" role="status" data-testid="needs-investigation"><span className="size-2 rounded-full bg-crit" aria-hidden />Needs investigation: {inc.id} has {inc.alerting_services.length} alerting service{inc.alerting_services.length === 1 ? "" : "s"} ({inc.alerting_services.map((x) => nodes.find((n) => n.id === x)?.label ?? x).join(", ")}) and nobody has investigated it yet. No cause has been identified.</p>}
               <dl className="mt-3 grid gap-x-8 gap-y-1.5 text-[13.5px] sm:grid-cols-2">
                 <div className="flex gap-2"><dt className="w-28 shrink-0 text-dim">Alert</dt><dd className="min-w-0 truncate">{first ? `${first.prometheus_alert ?? first.rule ?? first.metric}` : "—"}</dd></div>
-                <div className="flex gap-2"><dt className="w-28 shrink-0 text-dim">Alerting service</dt><dd><Link href={href(inc.service)} className="font-medium hover:text-accent">{nodes.find((n) => n.id === inc.service)?.label ?? inc.service}</Link></dd></div>
+                <div className="flex gap-2"><dt className="w-28 shrink-0 text-dim">{inc.alerting_services.length > 1 ? "Alerting services" : "Alerting service"}</dt><dd className="flex flex-wrap gap-x-2">{inc.alerting_services.map((x, k) => <Link key={x} href={href(x)} className="font-medium hover:text-accent">{nodes.find((n) => n.id === x)?.label ?? x}{k < inc.alerting_services.length - 1 ? "," : ""}</Link>)}</dd></div>
                 <div className="flex gap-2"><dt className="w-28 shrink-0 text-dim">Detected</dt><dd className="num">{fmtTime(inc.first_detected_at)} UTC <span className="text-dim">({ago(inc.first_detected_at)})</span></dd></div>
                 <div className="flex gap-2"><dt className="w-28 shrink-0 text-dim">Alerts</dt><dd className="num">{inc.alert_count}</dd></div>
               </dl>
@@ -99,7 +137,8 @@ export function CommandCenter() {
               {top && <p className="mt-3 rounded-lg bg-ai-soft/60 px-3.5 py-2.5 text-[13.5px]" data-testid="main-conclusion"><b className="font-semibold text-ai">Gemini’s conclusion:</b> {top.cause} <span className="text-dim">(confidence {top.confidence}, a hypothesis)</span></p>}
             </div>
             <div className="flex w-full shrink-0 flex-wrap items-center gap-2.5 sm:w-auto">
-              <Link href={`/incidents/${inc.id}#investigation`} className="btn btn-primary h-11 flex-1 justify-center rounded-xl px-5 text-[14.5px] font-semibold sm:flex-none" data-testid="investigate-link"><Sparkles className="size-4" />{invQ.data?.status === "completed" ? "Open investigation" : "Investigate with Gemini"}</Link>
+              {inc.recovery_status === "recovered" && isActive(inc) && <ResolveIncident id={inc.id} className="btn btn-primary h-11 rounded-xl px-5 text-[14.5px] font-semibold" onResolved={(refresh) => { if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) refresh(); else setLeaving({ id: inc.id, refresh }); }} />}
+              <Link onClick={() => { if (!inc.acknowledged_at) api.incidentAction(inc.id, "acknowledge", { actor: "engineer" }).then(() => { qc.invalidateQueries({ queryKey: ["incidents"] }); qc.invalidateQueries({ queryKey: ["incident"] }); }).catch(() => {}); }} href={`/incidents/${inc.id}#investigation`} className={cn("btn btn-primary h-11 flex-1 justify-center rounded-xl px-5 text-[14.5px] font-semibold sm:flex-none", needsInvestigation && "cta-attention")} data-testid="investigate-link"><Sparkles className="size-4" />{invQ.data?.status === "completed" ? "Open investigation" : "Investigate with Gemini"}</Link>
               <Link href={`/incidents/${inc.id}`} className="btn btn-secondary h-11 flex-1 justify-center rounded-xl px-4 text-[14px] sm:flex-none">Open incident</Link>
             </div>
           </div>
@@ -120,7 +159,7 @@ export function CommandCenter() {
 
   const map = (
     <Card title="How services depend on each other" hint="Left to right: a service calls the services to its right. Drag to pan, Ctrl and wheel to zoom, or use the buttons.">
-      <div className="min-w-0">{!topo.data ? <Skeleton className="h-[460px]" /> : <DependencyMap topology={topo.data} roles={roles} observed={observed} flowing={!!incLive && !!mr.origin} investigated={mr.phase === "completed" && !!mr.origin} hrefFor={href} />}</div>
+      <div className="min-w-0">{!topo.data ? <Skeleton className="h-[460px]" /> : <DependencyMap topology={topo.data} roles={roles} observed={observed} flowing={!!incLive && !!mr.origin} attention={needsInvestigation ? inc?.alerting_services ?? [] : []} confirmedOrigin={incQ.data?.engineer_decision === "confirm" ? mr.origin : null} investigated={mr.phase === "completed" && !!mr.origin} impact={impact} hrefFor={href} />}</div>
       {topo.data && <div className="mt-5"><DependencyFacts topology={topo.data} roles={roles} edgeCheck={edgeCheck.data} state={mr} incidentId={incId} quiet={!incLive} pastIncident={pastIncident} /></div>}
     </Card>
   );
@@ -143,9 +182,13 @@ export function CommandCenter() {
 
   return (
     <div className="space-y-4">
-      <PageHead title="Overview" lede="Service health, the incident that needs attention, and how services depend on each other, from live telemetry." actions={<AlertBell />} />
+      <PageHead title="Overview" lede="Service health, the incident that needs attention, and how services depend on each other, from live telemetry." actions={<><span className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-[12px] text-dim" data-testid="live-status" data-status={live.status} title="Live updates over a WebSocket. After a drop, the page re-reads the server state."><span className={cn("size-2 rounded-full", live.status === "live" ? "bg-ok-bright" : "bg-warn-bright")} aria-hidden />{live.status === "live" ? "Live" : live.status === "connecting" ? "Connecting" : "Reconnecting"}</span><AlertBell /></>} />
       {kpis}
-      {incidentCard}
+      {prop && <p className="flex flex-wrap items-center gap-x-2 rounded-xl border border-[#e8b45c] bg-[#fff8eb] px-4 py-2.5 text-[13.5px] text-[#7a4a06]" role="status" data-testid="impact-banner" data-phase={prop.phase}>
+        <b className="font-semibold">Fault injected into {nodes.find((n) => n.id === prop.source)?.label ?? prop.source}.</b>
+        <span>{prop.phase === "analyzing" || prop.phase === "injecting" ? "Analyzing service dependencies…" : `Predicted reach: ${impact ? Object.keys(impact.reached).length : 0} of ${prop.total} services that call it.`}</span>
+        <span className="text-[#9a6a1c]">A prediction from the call graph. A service is Degraded only when its own telemetry says so.</span></p>}
+      {(inc || !active.length) && incidentCard}
       {map}
       {recent}
       <p className="t-meta"><Activity className="mr-1.5 inline size-3.5 align-[-2px]" />Metrics history, detection activity and recovery are on <Link href="/monitoring" className="text-accent hover:underline">Monitoring</Link>; telemetry sources are on <Link href="/system" className="text-accent hover:underline">System health</Link>; fault experiments have their own <Link href="/admin" className="text-accent hover:underline">workspace</Link>.</p>

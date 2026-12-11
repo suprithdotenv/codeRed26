@@ -56,6 +56,9 @@ class Incident(Base):
     # Engineer workflow (set only by explicit engineer actions; never by TRACE on its own)
     acknowledged_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     acknowledged_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    # Dismissed from the Overview alert area only. Not acknowledged, not resolved, not recovered: those stay separate lifecycle facts.
+    dismissed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    dismissed_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
     assignee: Mapped[str | None] = mapped_column(String(80), nullable=True)
     resolution_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     investigation_hold: Mapped[str | None] = mapped_column(String(12), nullable=True)   # deferred | stopped | NULL
@@ -89,6 +92,7 @@ class Alert(Base):
     detected_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
     fingerprint: Mapped[str] = mapped_column(String(160), index=True)
     duplicate_count: Mapped[int] = mapped_column(Integer, default=1)
+    last_seen_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)  # when this alert was last re-observed; per-service freshness uses it
     # Set only when Prometheus's own alerting rule raised this alert: the rule's name and when it started firing (alert activeAt).
     prom_alert: Mapped[str | None] = mapped_column(String(80), nullable=True)
     prom_active_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
@@ -177,6 +181,22 @@ class InvestigationRound(Base):
     reasoning_status: Mapped[str | None] = mapped_column(String(24), nullable=True)  # investigating | concluded
     sources: Mapped[list | None] = mapped_column(JSON, nullable=True)  # telemetry sources the engineer chose to send (NULL = all, the old behaviour)
     evidence_sent: Mapped[int | None] = mapped_column(Integer, nullable=True)  # evidence records actually inside the prompt
+    engineer_answer: Mapped[str | None] = mapped_column(Text, nullable=True)  # the model's reply to the engineer's question (question rounds only)
+    trigger_message_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # engineer_messages.id that started this round, if any
+
+
+class EngineerMessage(Base):
+    """What the engineer told Gemini during an investigation. Sent to the model as context from the engineer, never as evidence."""
+
+    __tablename__ = "engineer_messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    incident_id: Mapped[str] = mapped_column(ForeignKey("incidents.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(12))  # context | question
+    text: Mapped[str] = mapped_column(Text)
+    after_round: Mapped[int] = mapped_column(Integer, default=0)  # the latest completed round when it was written
+    actor: Mapped[str] = mapped_column(String(80), default="engineer")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
 class ClaimVerification(Base):
@@ -204,6 +224,7 @@ class EngineerDecision(Base):
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     corrected_cause: Mapped[str | None] = mapped_column(Text, nullable=True)
     actor: Mapped[str] = mapped_column(String(80), default="engineer")
+    remediation_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # which recommendation a remediation decision was about
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
@@ -226,7 +247,27 @@ class Remediation(Base):
     safety_reasons: Mapped[list] = mapped_column(JSON, default=list)
     status: Mapped[str] = mapped_column(String(16), default="proposed")  # proposed | approved | blocked
     source: Mapped[str] = mapped_column(String(12), default="gemini")  # gemini | engineer
+    approved_binding: Mapped[str | None] = mapped_column(String(64), nullable=True)  # hash of exactly what the engineer approved; execution refuses if it differs
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class RemediationExecution(Base):
+    """One attempt by TRACE to apply an engineer-approved remediation through the allowlisted Kubernetes adapter. Never created by Gemini."""
+
+    __tablename__ = "remediation_executions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    incident_id: Mapped[str] = mapped_column(ForeignKey("incidents.id"), index=True)
+    remediation_id: Mapped[int] = mapped_column(Integer, index=True)
+    binding: Mapped[str] = mapped_column(String(64))
+    operation: Mapped[dict] = mapped_column(JSON, default=dict)      # the structured, allowlisted operation (never a shell string)
+    status: Mapped[str] = mapped_column(String(20))                  # preflight_failed | executed | failed | rolled_back
+    preflight: Mapped[list] = mapped_column(JSON, default=list)
+    log: Mapped[list] = mapped_column(JSON, default=list)            # every request made and what came back
+    snapshot: Mapped[dict] = mapped_column(JSON, default=dict)       # the values before the change; what a rollback restores
+    actor: Mapped[str] = mapped_column(String(80), default="engineer")
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
 
 class RecoveryCheck(Base):

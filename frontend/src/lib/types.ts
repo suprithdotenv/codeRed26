@@ -1,5 +1,21 @@
 // Mirrors backend/app/schemas/*. Keep in sync; the backend Pydantic models are the source of truth.
 
+export type ImpactStep = { service: string; depth: number; via: string; reach_at: string | null; reached: boolean };
+export type Propagation = {
+  experiment_id: string; source: string; scenario: string; experiment_status: string; kind: "predicted_impact";
+  phase: "injecting" | "analyzing" | "propagating" | "complete" | "detected";
+  injected_at: string | null; steps: ImpactStep[]; reached: number; total: number; incident_ids: string[]; note: string;
+};
+export type InjectionStage = { id: "prepare" | "inject" | "telemetry" | "alert" | "incident" | "publish"; label: string; state: "done" | "current" | "pending" | "failed" };
+export type InjectionProgress = {
+  experiment_id: string; scenario: string; target: string; duration_s: number; status: string; rollback_status: string; recovery_status: string;
+  error: string | null; result: string | null; created_at: string; started_at: string | null; ended_at: string | null; elapsed_s: number;
+  waiting_for_alert_s: number | null; stages: InjectionStage[]; outcome: "running" | "detected" | "no_detection" | "failed";
+  can_stop: boolean; can_rollback: boolean; reason: string | null;
+  incident: { id: string; title: string; severity: string; service: string; alerting_services: string[]; alert: { metric: string; service: string; trigger: string; name: string; delay_s: number | null } | null } | null;
+};
+export type LiveState = { last_seq: number; propagation: Propagation | null; injection: InjectionProgress | null };
+
 export type SourceName = "prometheus" | "loki" | "jaeger" | "kubernetes";
 export type SourceState = "OK" | "EMPTY" | "ERROR" | "SAMPLED";
 export type ServiceHealth = "healthy" | "degraded" | "failing" | "unknown";
@@ -64,7 +80,10 @@ export interface ServiceNode {
   health: ServiceHealth;
   health_reason: string;
   is_suspected_origin: boolean;
-  is_downstream_affected: boolean;
+  is_downstream_affected: boolean;   // INFERRED from the declared call graph (a caller of the suspected origin); nothing was observed on it
+  is_alerting: boolean;              // OBSERVED: it has an alert of its own that is still being re-seen
+  alert_signals: { metric: string; value: number | null; unit: string | null; trigger: string; rule: string | null; incident_id: string }[];
+  origin_basis: string | null;       // why it is the suspected origin (structural), and how strong its own signal is
   callers: string[];
   callees: string[];
   active_incident_ids: string[];
@@ -93,7 +112,8 @@ export interface IncidentSummary {
   environment: string;
   severity: Severity;
   status: IncidentStatus;
-  source: "detector" | "manual";
+  alerting_services: string[]; origin_basis: string | null; needs_investigation: boolean; dismissed_at: string | null;
+  source: "detector" | "manual" | "fixture";
   acknowledged_at?: string | null; acknowledged_by?: string | null; assignee?: string | null; resolution_note?: string | null; investigation_hold?: "deferred" | "stopped" | null;
   related_services: string[];
   alert_count: number;
@@ -200,6 +220,7 @@ export interface Hypothesis {
 export interface RoundView {
   round: number; status: string; model: string | null; duration_ms: number; context_chars: number; input_tokens: number | null; output_tokens: number | null;
   retries: number; http_statuses: number[]; error: string | null; reasoning_status: string | null; started_at: string; hypotheses: Hypothesis[];
+  engineer_answer?: string | null; trigger_message_id?: number | null;
   sources: SourceName[] | null; evidence_sent: number | null;   // what the engineer chose to send; null = every source (older rounds)
   evidence_requests: { request: Record<string, unknown>; accepted: boolean; reason: string; executed?: boolean; evidence_ids?: string[]; records?: number; result?: string; detail?: string }[];
 }
@@ -212,9 +233,18 @@ export interface InvestigationView {
 export interface Remediation {
   id: number; action: string; rationale: string; supporting_evidence: string[]; risks: string[]; expected_outcome: string; command: string | null;
   dry_run: { mode?: string; would?: string; current?: Record<string, unknown>; error?: string; checks?: { check: string; pass: boolean; detail: string }[] };
-  safety_verdict: "allowed" | "blocked" | "pending"; safety_reasons: string[]; status: "proposed" | "approved" | "blocked" | "rejected"; source: string; created_at: string;
+  safety_verdict: "allowed" | "blocked" | "pending" | "advisory"; safety_reasons: string[]; status: "proposed" | "approved" | "blocked" | "rejected" | "applied"; source: string; created_at: string;
 }
-export interface Decision { id: number; kind: string; decision: string; note: string | null; corrected_cause: string | null; actor: string; created_at: string }
+export interface Decision { id: number; kind: string; decision: string; note: string | null; corrected_cause: string | null; actor: string; remediation_id?: number | null; created_at: string }
+export interface ExecutionView {
+  id: number; incident_id: string; remediation_id: number; status: "preflight_failed" | "executed" | "failed" | "rolled_back"; operation: Record<string, unknown>;
+  preflight: { check: string; pass: boolean; detail: string }[]; log: { t: string; msg: string; body?: unknown }[]; snapshot: Record<string, unknown>;
+  actor: string; started_at: string; finished_at: string | null; reversible: boolean;
+}
+export interface ExecutionsResponse {
+  enabled: boolean; namespace: string; note: string; items: ExecutionView[];
+  workload: { service: string; desired: number | null; updated: number; ready: number; available: number; generation_observed: boolean } | null;
+}
 export interface RecoverySignal { service: string; metric: string; label: string; unit: string; state: "healthy" | "unhealthy" | "unverifiable"; detail: string; current: number | null; normal_low?: number; normal_high?: number; baseline_median?: number }
 export interface RecoveryView {
   incident_id: string; recovery_status: string; required: number; latest: RecoverySignal[];
@@ -322,7 +352,7 @@ export interface EvidenceSourceInfo {
 }
 export interface EvidenceSources {
   incident_id: string; sources: EvidenceSourceInfo[]; collecting: boolean; stale: boolean; collected_at: string | null;
-  gemini: { available: boolean; detail: string; model: string | null }; max_prompt_chars: number;
+  gemini: { available: boolean; detail: string; model: string | null }; simulated_scenario?: string | null; max_prompt_chars: number;
 }
 export interface EvidencePackagePreview {
   incident_id: string; collected_at: string | null; stale: boolean; package_chars: number; max_prompt_chars: number; records_by_source: Record<string, number>;
@@ -361,6 +391,9 @@ export function sourceChipText(x: EvidenceSourceInfo, short: string): string {
 
 export interface FollowUp {
   incident_id: string; rounds_used: number; max_rounds: number; can_continue: boolean; can_retry?: boolean; hold?: "deferred" | "stopped" | null; blocked_reason: string | null; after_round: number | null;
-  pending: { service: string; source: SourceName; reason: string; metric?: string | null; contains?: string | null; errors_only?: boolean | null }[];
+  scope_services?: string[]; metrics?: string[]; can_request_more?: boolean; window?: { start: string; end: string } | null;
+  pending: { origin?: "gemini" | "engineer"; service: string; source: SourceName; reason: string; metric?: string | null; contains?: string | null; errors_only?: boolean | null }[];
   rejected: { request: Record<string, unknown>; reason: string }[];
+  messages?: EngineerMessage[];
 }
+export interface EngineerMessage { id: number; kind: "context" | "question"; text: string; after_round: number; actor: string; at: string }

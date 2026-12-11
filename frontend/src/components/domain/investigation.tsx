@@ -1,10 +1,10 @@
 "use client";
-import { Check, Eye, HeartPulse, Minus, X } from "lucide-react";
+import { Check, Eye, Minus, X } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { GeminiSparkle } from "@/components/ui/icons";
 import { Notice, Problem, Skeleton, Tag, TONE, type Tone } from "@/components/ui/primitives";
-import { useEvidence, useIncident, useInvestigation, useRecovery } from "@/lib/hooks";
+import { useEvidence, useIncident, useInvestigation } from "@/lib/hooks";
 import { EvidenceSelector } from "./EvidenceSelector";
 import { InvestigationProgress, InvestigationReport } from "./InvestigationReport";
 import { FollowUpPanel } from "./FollowUp";
@@ -121,26 +121,15 @@ const AiBadge = ({ children }: { children: ReactNode }) => (
 );
 const ObservedBadge = () => <span className="inline-flex items-center gap-1 rounded-full bg-evid-soft px-2 py-0.5 text-[11px] font-semibold text-evid"><Eye className="size-3" />Observed</span>;
 
-function Section({ icon, title, kind, children, testId }: { icon: ReactNode; title: string; kind: "ai" | "observed" | "checked"; children: ReactNode; testId?: string }) {
-  return (
-    <section data-testid={testId} className={cn("p-5", kind === "ai" ? "ai-card" : "card")} aria-label={title}>
-      <h3 className="mb-3 flex flex-wrap items-center gap-2.5 text-[15.5px] font-semibold">{icon}{title}
-        {kind === "ai" ? <AiBadge>AI conclusion</AiBadge> : kind === "observed" ? <ObservedBadge /> : <span className="rounded-full bg-ok-soft px-2 py-0.5 text-[11px] font-semibold text-ok">Checked by TRACE</span>}</h3>
-      {children}
-    </section>
-  );
-}
 
-export function InvestigationWorkspace({ id }: { id: string }) {
+export function InvestigationWorkspace({ id, onFocusService, focus }: { id: string; onFocusService?: (service: string) => void; focus?: string | null }) {
   const inv = useInvestigation(id);
   const ev = useEvidence(id);
   const incident = useIncident(id);
-  const recovery = useRecovery(id);
   const index = new Map<string, EvidenceItem>((ev.data?.evidence ?? []).map((e) => [e.evidence_id, e]));
   const d = inv.data;
   if (inv.error) return <Problem error={inv.error} />;
   if (!d) return <Skeleton className="h-64" />;
-  const sum = d.verification_summary;
 
   return (
     <div className="space-y-4" data-testid="inv-workspace" data-status={d.status}>
@@ -150,7 +139,7 @@ export function InvestigationWorkspace({ id }: { id: string }) {
       )}
       {(d.status === "not_started" || d.status === "unavailable") && <EvidenceSelector id={id} />}
       {d.status === "running" && <InvestigationProgress id={id} inv={d} />}
-      {d.status === "completed" && <InvestigationReport id={id} inc={incident.data} inv={d} evidence={ev.data?.evidence ?? []} />}
+      {d.status === "completed" && <InvestigationReport id={id} inc={incident.data} inv={d} evidence={ev.data?.evidence ?? []} onFocusService={onFocusService} focus={focus} />}
       {d.status === "completed" && <FollowUpPanel id={id} inv={d} />}
 
       {d.status === "completed" && (
@@ -158,17 +147,6 @@ export function InvestigationWorkspace({ id }: { id: string }) {
           <summary className="cursor-pointer text-[14px] font-semibold text-accent">Verification details: every hypothesis, claim and check</summary>
           <div className="mt-4 space-y-4">{d.hypotheses.map((h) => <HypothesisBlock key={h.rank} h={h} inv={d} index={index} incident={id} />)}</div>
         </details>
-      )}
-
-      {recovery.data && (
-        <Section icon={<HeartPulse className="size-[18px] text-ok" />} title="Recovery and verification" kind="checked" testId="inv-recovery">
-          <p className="text-[14px]">Status: <b className="font-semibold capitalize">{recovery.data.recovery_status.replace(/_/g, " ")}</b>
-            <span className="t-meta ml-2">needs {recovery.data.required} consecutive healthy checks{recovery.data.history[0] ? `, now ${recovery.data.history[recovery.data.history.length - 1].consecutive_healthy}` : ""}</span></p>
-          {recovery.data.latest.length > 0 && <ul className="mt-3 grid gap-2 sm:grid-cols-2">{recovery.data.latest.map((g) => (
-            <li key={g.service + g.metric} className="rounded-lg bg-tint px-3 py-2 text-[13px]"><span className={cn("font-semibold", g.state === "healthy" ? "text-ok" : g.state === "unhealthy" ? "text-crit" : "text-dim")}>{g.state}</span> · {g.service} {g.label}
-              <span className="block text-[12px] text-dim">{g.detail}</span></li>))}</ul>}
-          {sum && <p className="t-meta mt-3">Claims: {sum.verified} of {sum.fact_claims} factual claims verified against the original records.</p>}
-        </Section>
       )}
 
       {d.rounds.length > 0 && (

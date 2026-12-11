@@ -70,8 +70,29 @@ is active: wait for it to finish or stop it from the Admin page (rollback runs).
 
 ## 5. Database
 
-SQLite file `backend/trace.db` (git-ignored), in WAL mode with a 15 s busy timeout. The schema is created on startup (`create_all`). **There are no
-migrations**: a new column needs a manual `ALTER TABLE` or a fresh database. This release added no columns.
+SQLite file `backend/trace.db` (git-ignored), in WAL mode with a 15 s busy timeout. The schema is managed by **Alembic** (`backend/alembic.ini`,
+`backend/migrations/`). The API runs the migrations itself on startup (`init_db`), so a normal start needs no extra step:
+
+| Database found at startup | What happens |
+|---|---|
+| none / empty | every migration runs; the baseline (`0001`) creates the tables |
+| created before Alembic was introduced | missing columns are added (the old idempotent step), the database is marked as being at `0001`, later migrations run. No row is touched |
+| already managed by Alembic | only the migrations it has not had yet run |
+
+Manual control (from `backend/`, with the same `TRACE_DATABASE_URL` the API uses):
+
+```bash
+.venv/bin/alembic current                 # which revision the database is at
+.venv/bin/alembic upgrade head            # apply what is missing (also what startup does)
+.venv/bin/alembic revision --autogenerate -m "describe the change"   # after editing app/db/models.py; review the generated file
+.venv/bin/alembic downgrade -1            # undo the last migration
+```
+
+**Rollback is destructive for the baseline.** `downgrade base` drops every table, so take a backup first (below). Downgrading later migrations is
+only as safe as that migration's `downgrade()`; read it before running it. Verified on a copy of the live database: upgrade kept every row
+(64 incidents, 4,910 evidence records); `downgrade base` then `upgrade head` returned an empty, current schema.
+
+`GET /api/v1/ready` is the readiness probe (database answers and is migrated; 503 otherwise). `GET /api/v1/health` is liveness only.
 
 ```bash
 scripts/db_backup.sh                      # online-safe copy + integrity check + sha256 to ~/trace-backups/db (outside the repo)
@@ -124,6 +145,6 @@ Cluster-side manifests for TRACE itself are **not** provided: TRACE runs outside
 | Authentication | Optional token, verified | Needs real identity (SSO/RBAC) and TLS in front |
 | Authorisation | Single shared token | Per-role permissions (read, investigate, run experiments) are not implemented |
 | Fault injection | Safe by design (opt-in, bounded, audited) | Must stay disabled on any shared or production cluster |
-| Data store | SQLite on one disk | Needs a server database and migrations |
+| Data store | SQLite on one disk, Alembic migrations | Needs a server database (the migrations are SQLite-tested only) |
 | Trace storage | In memory, lost on restart | Needs durable, sized storage |
 | High availability | None (single instance of everything) | Not designed for it |

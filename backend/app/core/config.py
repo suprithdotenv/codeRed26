@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     kubernetes_namespace: str = "default"
     # Fault injection (Admin Control Center). Mutations are refused unless explicitly enabled.
     chaos_enabled: bool = False
+    # Remediation execution is OFF unless explicitly enabled: it lets an engineer-approved, allowlisted change be applied by TRACE through the chaos write proxy.
+    execution_enabled: bool = False
     chaos_k8s_url: str = "http://127.0.0.1:8002"  # write path: kubectl proxy impersonating the least-privilege SA (infra/run-chaos-proxy.sh)
     chaos_recovery_timeout_s: int = 180
     # API hardening (see app/core/security.py). Token empty = no authentication (local use); rate limit 0 = off.
@@ -85,6 +87,10 @@ class Settings(BaseSettings):
     token_budget: int = 60000  # total input+output tokens per investigation
     gemini_model: str | None = None  # [TEAM TO CONFIRM] exact model name (PDF §10.4)
     max_investigation_rounds: int = 3
+    # SIMULATED-SCENARIO MODE (off by default). Path to a JSON fixture: evidence collection then returns the fixture's records instead of querying
+    # Prometheus/Loki/Jaeger/Kubernetes. Gemini is still the real model and sees only what the fixture holds. Records and incidents are labelled
+    # synthetic. For an isolated instance with its own database; never set it on the instance that watches the live cluster.
+    evidence_fixture_file: Path | None = None
 
     # PromQL used for the overview charts. These are configuration, not facts: they must be
     # verified against the real metric names emitted by the chosen target app (Phase 2).

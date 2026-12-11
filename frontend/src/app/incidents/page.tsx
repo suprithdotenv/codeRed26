@@ -119,7 +119,7 @@ export default function IncidentsPage() {
                   <tr key={i.id} className="row-link" onClick={() => router.push(`/incidents/${i.id}`)}>
                     <td className="max-w-[320px]"><div className="flex items-start gap-2.5"><span className={cn("mt-0.5 h-9 w-1 shrink-0 rounded", SEV_BAR[i.severity])} /><span className="min-w-0"><Link href={`/incidents/${i.id}`} onClick={(e) => e.stopPropagation()} className="block font-semibold leading-snug hover:text-accent">{i.title}</Link><span className="id text-dim">{i.id}</span>{i.source === "manual" && <span className="t-meta ml-2">manual</span>}</span></div></td>
                     <td><SeverityStatus severity={i.severity} /></td>
-                    <td><span className="inline-flex flex-wrap items-center gap-1.5"><IncidentState status={i.status} /><ActivityTag activity={i.activity} /></span></td>
+                    <td><span className="inline-flex flex-wrap items-center gap-1.5"><IncidentState status={i.status} recovery={i.recovery_status} note={i.resolution_note} /><ActivityTag activity={i.activity} /></span></td>
                     <td><Link href={`/services/${i.service}`} onClick={(e) => e.stopPropagation()} className="font-medium hover:text-accent">{label(i.service)}</Link></td>
                     <td className="num text-right" title={i.related_services.join(", ")}>{i.related_services.length}</td>
                     <td className="num text-right">{i.alert_count}</td>
@@ -135,7 +135,7 @@ export default function IncidentsPage() {
                 <span className={cn("w-1 shrink-0 self-stretch rounded", SEV_BAR[i.severity])} />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[14.5px] font-semibold leading-snug">{i.title}</span>
-                  <span className="mt-1.5 flex flex-wrap items-center gap-2"><SeverityStatus severity={i.severity} /><IncidentState status={i.status} /><ActivityTag activity={i.activity} /></span>
+                  <span className="mt-1.5 flex flex-wrap items-center gap-2"><SeverityStatus severity={i.severity} /><IncidentState status={i.status} recovery={i.recovery_status} note={i.resolution_note} /><ActivityTag activity={i.activity} /></span>
                   <span className="t-meta mt-1.5 block"><span className="id">{i.id}</span> · origin {label(i.service)} · {i.alert_count} {i.alert_count === 1 ? "alert" : "alerts"} · {isActive(i) ? `open for ${span(i.first_detected_at)}` : `closed ${ago(i.last_updated_at)}`}</span>
                   <span className="mt-0.5 block text-[13px] text-muted">{nextAction(i)}</span>
                 </span></Link></li>))}</ul>

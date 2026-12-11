@@ -131,7 +131,7 @@ export function ServiceDetail({ id }: { id: string }) {
         <div><h2 className="text-[19px] font-bold">Evidence for this service</h2>
           <p className="text-[13.5px] text-muted">TRACE collects logs, traces, metrics and cluster events when it investigates an incident. These are the records retrieved for this service{incs.length ? <>, from {incs.map((x, i) => <span key={x}>{i ? ", " : ""}<Link href={`/incidents/${x}?tab=evidence`} className="font-semibold text-accent hover:underline">{x}</Link></span>)}</> : ""}. There is no live log tail.</p></div>
         {evLoading ? <Skeleton className="h-32" /> : (
-          <div className="grid gap-5 lg:grid-cols-2">
+          <div className="grid gap-5 lg:grid-cols-2 [&>*]:min-w-0">
             <Card title={`Recent logs (${logs.length})`}>{logs.length ? <EvidenceList items={logs} /> : <p className="text-[14px] text-dim">Unavailable: no log lines have been retrieved for this service{evidence.length ? "" : ", because no investigation has collected evidence for it yet"}.</p>}</Card>
             <Card title={`Related traces (${traces.length})`}>{traces.length ? <EvidenceList items={traces} /> : <p className="text-[14px] text-dim">Unavailable: no traces have been retrieved for this service{evidence.length ? "" : ", because no investigation has collected evidence for it yet"}.</p>}</Card>
             {other.length > 0 && <Card title={`Metrics and cluster events (${other.length})`} className="lg:col-span-2"><p className="mb-2 text-[12.5px] text-dim">{(["prometheus", "kubernetes"] as const).map((s) => `${SOURCE_LABEL[s].short} ${other.filter((e) => e.source === s).length}`).join(" · ")}</p><EvidenceList items={other} /></Card>}

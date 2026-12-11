@@ -53,7 +53,11 @@ const STATUS: Record<IncidentStatus, { tone: Tone; label: string }> = {
   resolved: { tone: "ok", label: "Resolved" },
   rejected: { tone: "neutral", label: "Rejected" },
 };
-export const IncidentState = ({ status }: { status: IncidentStatus }) => <Status tone={STATUS[status].tone}>{STATUS[status].label}</Status>;
+/** `recovery` lets a telemetry-verified recovery read as such, not as an engineer's resolution. */
+export const IncidentState = ({ status, recovery, note }: { status: IncidentStatus; recovery?: string; note?: string | null }) =>
+  status === "resolved" && recovery === "recovered" && !note ? <Status tone="ok">Recovery verified</Status>          // closed by the older automatic rule: no engineer note
+    : status !== "resolved" && status !== "rejected" && recovery === "recovered" ? <Status tone="accent">Recovered, awaiting resolution</Status>
+      : <Status tone={STATUS[status].tone}>{STATUS[status].label}</Status>;
 export const statusLabel = (s: IncidentStatus) => STATUS[s].label;
 /** Live / Quiet marker for an open incident (nothing for a closed one: its status already says so). */
 export function ActivityTag({ activity, className }: { activity: IncidentActivity; className?: string }) {

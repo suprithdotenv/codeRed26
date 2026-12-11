@@ -71,6 +71,10 @@ def validate(command: str, topo: Topology, namespace: str) -> tuple[bool, list[d
     target = next((a for a in pos[(2 if sub else 1):] if a.startswith("deployment/") or a.startswith("deploy/")), None)
     if not chk("targets exactly one Deployment", target is not None, "expected deployment/<service>"):
         return False, checks, None
+    # kubectl applies a command to EVERY resource named on it, so exactly one target may appear (KEY=value pairs excepted for set env)
+    operands = [a for a in pos[(2 if sub else 1):] if not (action == "set env" and "=" in a)]
+    if not chk("names exactly one resource", operands == [target], f"operands: {operands}"):
+        return False, checks, None
     svc = target.split("/", 1)[1]
     if not chk("target is a service of this application", svc in topo.services and topo.services[svc].kind != "client",
                f"{svc!r} must be a declared service"):

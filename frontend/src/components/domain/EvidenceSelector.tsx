@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { AlertTriangle, ChevronDown, Loader2, RefreshCw, Send, ShieldOff } from "lucide-react";
+import { Activity, AlertTriangle, Boxes, Check, ChevronDown, Loader2, RefreshCw, ScrollText, Send, ShieldOff, Waypoints } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { GeminiSparkle } from "@/components/ui/icons";
@@ -16,6 +16,23 @@ const STATE: Record<EvidenceSourceInfo["state"], { tone: Tone; word: string }> =
   empty: { tone: "neutral", word: "Nothing found" }, error: { tone: "crit", word: "Collection failed" },
   not_collected: { tone: "neutral", word: "Not collected yet" }, collecting: { tone: "accent", word: "Collecting…" },
 };
+const ICON: Record<SourceName, typeof Activity> = { prometheus: Activity, loki: ScrollText, jaeger: Waypoints, kubernetes: Boxes };
+const NOUN: Record<SourceName, string> = { prometheus: "metrics", loki: "log lines", jaeger: "traces", kubernetes: "cluster events" };
+const BRAND: Record<SourceName, string> = { prometheus: "Prometheus", loki: "Loki", jaeger: "Jaeger", kubernetes: "Kubernetes" };
+type PanelKind = "records" | "none" | "partial" | "unavailable" | "failed" | "pending";
+/** What the panel should say. Zero records from a reachable source is a normal answer ("nothing matched"), not a fault; a source we could not reach, or a query that errored, is said to be exactly that. */
+function panelOf(src: EvidenceSourceInfo, tr: string | null): { kind: PanelKind; headline: string; why: string; tone: Tone } {
+  const n = NOUN[src.source], b = BRAND[src.source];
+  const win = tr ? ` between ${tr}` : " in the incident window";
+  const svc = src.services.length ? ` for ${src.services.slice(0, 2).join(", ")}` : "";
+  if (src.state === "not_collected" || src.state === "collecting") return { kind: "pending", headline: `${b} — not collected yet`, tone: "neutral", why: "Collect evidence to query this source for the incident." };
+  if (src.records > 0 && (src.queries_failed > 0 || src.state === "partial" || src.state === "sampled"))
+    return { kind: "partial", headline: `${b} — partly collected`, tone: "warn", why: `${src.queries - src.queries_failed} of ${src.queries} queries succeeded and returned ${src.records} ${n}; ${src.queries_failed} failed. What was collected is real, but the picture is incomplete.` };
+  if (src.records > 0) return { kind: "records", headline: `${b} — ${src.records} ${n}`, tone: "ok", why: `${src.queries} ${src.queries === 1 ? "query" : "queries"} succeeded${svc}${win}.` };
+  if (src.available === false && src.state !== "empty") return { kind: "unavailable", headline: `${b} — source unavailable`, tone: "crit", why: `TRACE could not reach ${b}${src.availability_detail ? `: ${src.availability_detail}` : ""}. Nothing was collected, so this says nothing about the incident.` };
+  if (src.state === "error") return { kind: "failed", headline: `${b} — query failed`, tone: "crit", why: `${b} is reachable, but the query returned an error${src.state_detail ? `: ${src.state_detail}` : ""}. The ${n} may exist; they were not retrieved.` };
+  return { kind: "none", headline: `${b} — no matching ${n}`, tone: "neutral", why: `${b} answered, and no ${n} matched this incident${svc}${win}. Zero matching records is a valid result; it does not mean ${b} is broken, and it does not prove nothing happened.` };
+}
 const errMsg = (e: unknown) => (e instanceof ApiError ? e.message : e instanceof Error ? e.message : String(e));
 const range = (a: string | null, b: string | null) => (a && b ? `${fmtTime(a)} to ${fmtTime(b)} UTC` : null);
 
@@ -41,28 +58,36 @@ function SourceCard({ id, src, checked, onToggle, records }: { id: string; src: 
   const [open, setOpen] = useState(false);
   const st = STATE[src.state];
   const tr = range(src.first_at, src.last_at);
+  const Icon = ICON[src.source];
+  const pn = panelOf(src, tr);
   return (
-    <li data-testid={`source-${src.source}`} data-state={src.state} data-checked={checked} className={cn("rounded-xl border p-4 transition-colors", checked ? "border-accent bg-accent-soft/40" : "border-line bg-surface")}>
-      <div className="flex items-start gap-3">
+    <li data-testid={`source-${src.source}`} data-state={src.state} data-checked={checked} className={cn("rounded-xl border-2 p-4 transition-colors", checked ? "border-accent bg-accent-soft/40" : "border-line bg-surface hover:border-line-strong")}>
+      {/* the whole header is the toggle: a native checkbox inside a label, so it works with a keyboard and a screen reader */}
+      <label htmlFor={`src-${src.source}`} className="flex cursor-pointer items-start gap-3">
+        <span className={cn("grid size-11 shrink-0 place-items-center rounded-lg", checked ? "bg-accent text-white" : "bg-tint text-muted")}><Icon className="size-5" aria-hidden /></span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center justify-between gap-2"><span className="text-[15px] font-semibold leading-snug">{src.title}</span>
+            <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-semibold uppercase tracking-wide", checked ? "bg-accent text-white" : "bg-tint text-dim")} data-testid={`selected-${src.source}`}>{checked && <Check className="size-3" aria-hidden />}{checked ? "Selected" : "Not selected"}</span></span>
+          <span className="mt-1 flex items-baseline gap-1.5"><span className="num text-[26px] font-bold leading-none" data-testid={`records-${src.source}`}>{src.records}</span><span className="text-[13px] text-muted">record{src.records === 1 ? "" : "s"}{!src.usable && <span className="ml-1.5 text-dim">· {src.status_text ?? "nothing to send"}</span>}</span></span>
+        </span>
         <input id={`src-${src.source}`} type="checkbox" checked={checked} onChange={onToggle} className="mt-1 size-4 shrink-0 accent-[var(--color-accent)]" data-testid={`check-${src.source}`} />
-        <div className="min-w-0 flex-1">
-          <label htmlFor={`src-${src.source}`} className="block cursor-pointer text-[14.5px] font-semibold leading-snug">{src.title}</label>
-          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-            <Status tone={st.tone}>{src.state === "collecting" && <Loader2 className="mr-1 inline size-3 animate-spin" />}{st.word}</Status>
-            <Status tone={src.available === null ? "neutral" : src.available ? "ok" : "crit"}>{src.available === null ? "Reachability unknown" : src.available ? "Reachable now" : "Not reachable now"}</Status>
-          </div>
-          <dl className="mt-2.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px]">
-            <dt className="text-dim">Records</dt><dd className="num font-semibold" data-testid={`records-${src.source}`}>{src.records}{!src.usable && <span className="ml-1.5 font-normal text-dim">{src.status_text ?? "nothing to send"} · nothing to send</span>}</dd>
-            <dt className="text-dim">Time range</dt><dd className="num">{tr ?? <span className="text-dim">none</span>}</dd>
-            {src.services.length > 0 && <><dt className="text-dim">Services</dt><dd className="min-w-0 truncate" title={src.services.join(", ")}>{src.services.length} ({src.services.slice(0, 3).join(", ")}{src.services.length > 3 ? ", …" : ""})</dd></>}
-            {src.queries > 0 && <><dt className="text-dim">Queries</dt><dd>{src.queries}{src.queries_failed > 0 && <span className="text-crit">, {src.queries_failed} failed</span>}</dd></>}
-          </dl>
-          {src.available === false && src.availability_detail && <p className="mt-2 text-[12.5px] text-crit">{src.availability_detail}. Records already collected can still be sent; new ones cannot be collected.</p>}
-          <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} data-testid={`inspect-btn-${src.source}`} className="mt-2.5 inline-flex items-center gap-1 text-[13px] font-medium text-accent hover:underline">
-            <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} />{open ? "Hide records" : "Inspect records"}
-          </button>
-        </div>
+      </label>
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        <Status tone={st.tone}>{src.state === "collecting" && <Loader2 className="mr-1 inline size-3 animate-spin" />}{st.word}</Status>
       </div>
+      <div className={cn("mt-3 rounded-lg px-3 py-2 text-[13px]", pn.tone === "crit" ? "bg-crit-soft" : pn.tone === "warn" ? "bg-warn-soft" : "bg-tint")} data-testid={`panel-${src.source}`} data-kind={pn.kind}>
+        <div className="font-semibold">{pn.headline}</div><p className="mt-0.5 text-muted">{pn.why}</p>
+      </div>
+      <dl className="mt-2.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px]">
+        <dt className="text-dim">Connection</dt><dd>{src.available === null ? "Unknown" : src.available ? "Available" : "Not reachable"}</dd>
+        <dt className="text-dim">Time range</dt><dd className="num">{tr ?? <span className="text-dim">none</span>}</dd>
+        <dt className="text-dim">Services</dt><dd className="min-w-0 truncate" title={src.services.join(", ")}>{src.services.length ? `${src.services.length} (${src.services.slice(0, 3).join(", ")}${src.services.length > 3 ? ", …" : ""})` : <span className="text-dim">none</span>}</dd>
+        {src.queries > 0 && <><dt className="text-dim">Queries</dt><dd>{src.queries}{src.queries_failed > 0 && <span className="text-crit">, {src.queries_failed} failed</span>}</dd></>}
+      </dl>
+      {src.available === false && src.availability_detail && <p className="mt-2 text-[12.5px] text-crit">{src.availability_detail}. Records already collected can still be sent; new ones cannot be collected.</p>}
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} data-testid={`inspect-btn-${src.source}`} className="mt-2.5 inline-flex items-center gap-1 text-[13px] font-medium text-accent hover:underline">
+        <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} />{open ? "Hide records" : "Inspect records"}
+      </button>
       {open && <Inspect id={id} src={src} records={records} />}
     </li>
   );
@@ -116,6 +141,7 @@ export function EvidenceSelector({ id }: { id: string }) {
           <div className="text-[13.5px]"><b className="font-semibold text-warn">Gemini is BLOCKED.</b> {d.gemini.detail}. TRACE does not simulate a Gemini answer. You can still read the evidence below; it is shown exactly as collected.</div>
         </div>
       )}
+      {d.simulated_scenario && <div role="note" data-testid="simulated-banner" className="rounded-xl border border-warn/40 bg-warn-soft px-4 py-3 text-[13.5px]"><b className="font-semibold text-warn">SIMULATED SCENARIO: {d.simulated_scenario}.</b> The records below are synthetic and were not read from live telemetry. Gemini is still the real model and sees only what is shown here.</div>}
       {!blocked && <p className="text-[13px] text-muted" data-testid="gemini-ready">Gemini is configured{d.gemini.model ? <> (<span className="id">{d.gemini.model}</span>)</> : null}. The key stays on the TRACE server and is never sent to this page.</p>}
       {d.stale && d.collected_at && <Notice tone="warn" icon={AlertTriangle}>New alerts arrived after the last collection ({fmtTime(d.collected_at)} UTC). Collect again to include them.</Notice>}
 
@@ -123,7 +149,8 @@ export function EvidenceSelector({ id }: { id: string }) {
         {d.sources.map((src) => <SourceCard key={src.source} id={id} src={src} checked={selected.includes(src.source)} onToggle={() => toggle(src.source)} records={records.filter((r) => r.source === src.source)} />)}
       </ul>
 
-      <div className="rounded-xl bg-tint px-4 py-3 text-[13.5px]" data-testid="package-summary" aria-live="polite">
+      <div className="rounded-xl border border-line bg-tint px-4 py-3 text-[13.5px]" data-testid="package-summary" aria-live="polite">
+        <div className="mb-1 text-[12px] font-semibold uppercase tracking-[0.08em] text-dim">Review before sending</div>
         {!selected.length ? <span className="text-muted">Nothing selected.</span> : !pk ? <span className="text-muted">{preview.isError ? `Could not prepare the package: ${errMsg(preview.error)}` : "Preparing the package…"}</span> : (
           <>
             <b className="num font-semibold">{Object.values(pk.records_by_source).reduce((a, b) => a + b, 0)} records</b> from {selected.length} source{selected.length === 1 ? "" : "s"} will be sent

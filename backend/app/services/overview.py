@@ -10,7 +10,7 @@ from app.db.models import Alert, Incident, WorkerHeartbeat
 from app.schemas.common import IncidentStatus, ServiceHealth, Severity
 from app.schemas.overview import ActivityItem, WorkerState, WorkerStatus
 from app.schemas.topology import ServiceEdge, ServiceNode, TopologyResponse
-from app.services.incident_manager import ACTIVE
+from app.services.incident_manager import ACTIVE, origin_basis
 from app.services.topology import Topology
 
 
@@ -47,6 +47,36 @@ def active_incidents(db: Session) -> list[Incident]:
     return list(db.scalars(select(Incident).where(Incident.status.in_([x.value for x in ACTIVE]))))
 
 
+def _own_signals(incidents: list[Incident], s: Settings, now: datetime) -> dict[str, list[dict]]:
+    """OBSERVED telemetry per service: each service's own alerts that were re-seen within the freshness window, newest value per metric.
+    Nothing here comes from the call graph: a service appears only if an alert was raised for IT."""
+    horizon = now - timedelta(seconds=s.health_fresh_window_s)
+    out: dict[str, dict[str, dict]] = {}
+    for inc in incidents:
+        for a in inc.alerts:
+            seen = a.last_seen_at or a.detected_at
+            seen = seen if seen.tzinfo else seen.replace(tzinfo=timezone.utc)
+            if seen < horizon:
+                continue
+            cur = out.setdefault(a.service, {}).get(a.metric)
+            if cur is None or seen > cur["_seen"]:
+                out[a.service][a.metric] = {"metric": a.metric, "value": a.current_value, "unit": a.unit, "trigger": a.trigger, "rule": a.prom_alert or a.rule,
+                                            "incident_id": inc.id, "_seen": seen}
+    return {svc: [{k: v for k, v in sig.items() if k != "_seen"} for sig in sigs.values()] for svc, sigs in out.items()}
+
+
+def _shows_down(signals: list[dict]) -> str | None:
+    """Only two signals mean 'effectively down'; every other alert is 'degraded'."""
+    for g in signals:
+        if g["value"] is None:
+            continue
+        if g["metric"] == "replicas_available" and g["value"] <= 0:
+            return "no available replicas"
+        if g["metric"] == "error_rate" and g["value"] >= 50:
+            return f"{g['value']:.0f}% of requests failing"
+    return None
+
+
 def build_topology(db: Session, topo: Topology, s: Settings) -> TopologyResponse:
     worker = worker_status(db, s)
     all_open = active_incidents(db)
@@ -67,16 +97,20 @@ def build_topology(db: Session, topo: Topology, s: Settings) -> TopologyResponse
         for c in topo.transitive_callers(inc.service):
             affected_of.setdefault(c, []).append(inc)
     failure_nodes = set(origin_of) | set(affected_of)
+    own = _own_signals(all_open, s, now)
 
     nodes: list[ServiceNode] = []
     for sid, d in topo.services.items():
-        if sid in origin_of:
-            incs = origin_of[sid]
-            sev = max((Severity(i.severity) for i in incs), key=[Severity.LOW, Severity.MEDIUM, Severity.HIGH, Severity.CRITICAL].index)
-            health = ServiceHealth.FAILING if sev in (Severity.CRITICAL, Severity.HIGH) else ServiceHealth.DEGRADED
-            reason = f"Suspected origin of {', '.join(i.id for i in incs)} (structural hypothesis, not proven)"
-        elif sid in affected_of:
-            health, reason = ServiceHealth.DEGRADED, f"Depends on the suspected origin of {', '.join(i.id for i in affected_of[sid])}"
+        sigs = own.get(sid, [])
+        if sigs:
+            # Health is what the telemetry shows about THIS service: it has an alert of its own that is still being re-observed. Degraded by default;
+            # Failing only when a signal shows it is effectively down. Neither the incident's severity, nor being the structural origin, nor depending
+            # on (or being called by) an alerting service changes health.
+            down = _shows_down(sigs)
+            health = ServiceHealth.FAILING if down else ServiceHealth.DEGRADED
+            top = sigs[0]
+            what = ", ".join(f"{g['metric']}{'' if g['value'] is None else ' ' + format(g['value'], '.3g') + (g['unit'] or '')}" for g in sigs[:3])
+            reason = (f"Telemetry shows it is effectively down ({down}). " if down else "Its own alert is firing: ") + f"{what} (incident {top['incident_id']})"
         elif worker.state == WorkerState.RUNNING:
             health, reason = ServiceHealth.HEALTHY, "No anomaly at the last successful poll"
             if sid in stale_of:
@@ -88,6 +122,8 @@ def build_topology(db: Session, topo: Topology, s: Settings) -> TopologyResponse
         nodes.append(ServiceNode(
             id=sid, label=d.label, kind=d.kind, language=d.language, health=health, health_reason=reason,
             is_suspected_origin=sid in origin_of, is_downstream_affected=sid in affected_of and sid not in origin_of,
+            is_alerting=bool(own.get(sid)), alert_signals=own.get(sid, []),
+            origin_basis=origin_basis(next(i for i in origin_of[sid]).alerts, sid) if sid in origin_of else None,
             callers=sorted(topo.callers(sid)), callees=sorted(topo.callees(sid)),
             active_incident_ids=sorted({i.id for i in origin_of.get(sid, []) + affected_of.get(sid, []) + stale_of.get(sid, [])}),
         ))

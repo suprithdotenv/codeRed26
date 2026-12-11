@@ -253,7 +253,10 @@ Backend tests cover detection rules, incident grouping, evidence ID stability an
 ## Known limitations
 
 * **Live Gemini** has run round-one investigations (live provider verified). Live Gemini has not yet asked for follow-up evidence, so the follow-up rounds are verified with a mocked transport and mocked browser responses only.
-* Alembic is not used; additive columns are applied idempotently at startup (`app/db/session.py`), so existing databases upgrade in place.
+* Schema changes are Alembic migrations (`backend/migrations`, head `0002`), applied at startup by `app/db/session.py`; `GET /api/v1/ready` reports the schema version. The database is SQLite.
+* `POST /api/v1/incidents/{id}/investigation/messages` (engineer context or a question that starts a real Gemini round); remediation decision `applied` is an engineer attestation, never an action TRACE takes.
+* Remediation execution is OFF by default (`TRACE_EXECUTION_ENABLED=true` turns it on). When on, an engineer-approved `scale`, `rollout restart`, `set env` or `set resources` can be applied as a separate explicit step (`POST /incidents/{id}/remediations/{rid}/execute`) through the least-privilege chaos write proxy; it is bound to the approved recommendation, preflighted, logged, and rollback-able except restarts. `rollout undo` is never executed by TRACE. Execution never marks recovery; telemetry does. Resolving an incident is always an engineer action.
+* `scripts/insufficient_demo.sh up|down` runs an isolated simulated scenario (synthetic evidence, real Gemini) on :8030/:3001; it never touches live monitoring.
 * Only 7 of the 10 application services emit traces; the Node.js services drop trace context, so some dependency edges are inferred rather than observed.
 * Span-derived metrics do not exist for cart, shipping and ad services; they show "no data", never zero.
 * Prometheus keeps 2 h, Loki 6 h, and Jaeger is in memory only (capped at 4000 traces), so history is lost on restart.

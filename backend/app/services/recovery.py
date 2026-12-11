@@ -76,7 +76,8 @@ def check_recovery(db: Session, s: Settings, inc: Incident, *, required: int | N
     row = RecoveryCheck(incident_id=inc.id, checked_at=now, healthy=int(healthy), signals=sigs, consecutive_healthy=consecutive)
     db.add(row)
     if inc.recovery_status == "monitoring" and consecutive >= required and may_resolve:
-        inc.recovery_status, inc.status = "recovered", IncidentStatus.RESOLVED.value
+        # Verified recovery is recorded, but the incident is NOT closed: resolving is the engineer's explicit decision (POST /incidents/{id}/resolve).
+        inc.recovery_status = "recovered"
         inc.last_updated_at = now
     db.commit()
     return _view(inc, row, required=required)

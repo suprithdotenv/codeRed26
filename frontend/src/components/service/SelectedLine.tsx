@@ -8,10 +8,10 @@ import { ServiceIcon } from "@/components/command/ServiceIcon";
 import { KIND_WORD, type PieDatum, type SliceKind } from "./ServicesPie";
 
 const CHIP: Record<SliceKind, string> = {
-  origin: "border-crit/30 bg-crit-soft text-crit", affected: "border-crit/20 bg-crit-soft text-crit", degraded: "border-warn/25 bg-warn-soft text-warn",
+  failing: "border-crit/30 bg-crit-soft text-crit", degraded: "border-warn/25 bg-warn-soft text-warn",
   healthy: "border-ok/20 bg-ok-soft text-ok", unknown: "border-line bg-tint text-muted",
 };
-const DOT: Record<SliceKind, string> = { origin: "bg-crit", affected: "bg-crit", degraded: "bg-warn-bright", healthy: "bg-ok-bright", unknown: "bg-line-strong" };
+const DOT: Record<SliceKind, string> = { failing: "bg-crit", degraded: "bg-warn-bright", healthy: "bg-ok-bright", unknown: "bg-line-strong" };
 export function KindChip({ kind }: { kind: SliceKind }) {
   return <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[12.5px] font-semibold ${CHIP[kind]}`}><span className={`size-1.5 rounded-full ${DOT[kind]}`} />{KIND_WORD[kind]}</span>;
 }
@@ -34,9 +34,9 @@ export function SelectedLine({ d, onOpen }: { d?: PieDatum; onOpen: (id: string)
         <div className="grid items-center gap-x-6 gap-y-3 px-4 py-4 md:grid-cols-[minmax(0,180px)_auto_minmax(0,1fr)_auto]">
           <div className="flex min-w-0 items-center gap-2.5"><span className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent"><ServiceIcon node={d.node} className="size-[18px]" /></span><span className="truncate text-[16px] font-bold">{d.label}</span></div>
           <KindChip kind={d.kind} />
-          <p className="min-w-0 text-[13.5px] text-muted">{d.node.is_suspected_origin && d.node.active_incident_ids.length ? `Suspected origin of ${d.node.active_incident_ids.join(", ")} (structural hypothesis, not proven). ` : ""}{d.node.health_reason}</p>
+          <p className="min-w-0 text-[13.5px] text-muted">{d.node.is_alerting && d.node.is_suspected_origin ? "Alerting, and the deepest alerting service in the call graph (a structural guess, not a finding). " : d.node.is_downstream_affected && !d.node.is_alerting ? "Calls a service that is alerting; nothing is measured on it. " : ""}{d.node.health_reason}</p>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            <Spark service={d.node.id} color={d.kind === "origin" || d.kind === "affected" ? C.crit : d.kind === "degraded" ? C.warn : d.kind === "healthy" ? C.ok : C.axis} />
+            <Spark service={d.node.id} color={d.kind === "failing" ? C.crit : d.kind === "degraded" ? C.warn : d.kind === "healthy" ? C.ok : C.axis} />
             <span className="num text-[14px] font-semibold">{d.latency != null ? `${fmtNum(d.latency, d.latency < 10 ? 1 : 0)} ms` : <span className="font-normal text-dim">no data</span>}</span>
             <span className="text-[13px] text-dim">{d.node.callees.length} {d.node.callees.length === 1 ? "dependency" : "dependencies"}</span>
             <span className="flex gap-2">

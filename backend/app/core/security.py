@@ -18,7 +18,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.core.config import get_settings
 
-OPEN_PATHS = {"/api/v1/health"}
+OPEN_PATHS = {"/api/v1/health", "/api/v1/ready"}
 MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 _HEADERS = [(b"x-content-type-options", b"nosniff"), (b"x-frame-options", b"DENY"), (b"referrer-policy", b"no-referrer"),
             (b"cache-control", b"no-store")]

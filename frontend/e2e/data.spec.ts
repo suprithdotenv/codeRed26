@@ -29,7 +29,8 @@ test("Incident detail: severity and status match the backend", async ({ page }) 
   await settle(page);
   const body = await page.locator("body").innerText();
   expect(body.toLowerCase()).toContain(inc.severity);
-  expect(body).toContain(inc.status === "resolved" ? "Resolved" : "Open");
+  const verified = inc.status === "resolved" && inc.recovery_status === "recovered";
+  expect(body).toContain(inc.status === "resolved" ? (verified ? "Recovery verified" : "Resolved") : "Open");
 });
 
 test("Evidence: every backend evidence ID is shown for the selected incident", async ({ page }) => {

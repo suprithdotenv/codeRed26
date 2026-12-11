@@ -154,9 +154,26 @@ select.input { padding-right: 6px; }
 .drawer-in-left { animation: drawer-in-left 0.18s ease-out both; }
 @keyframes sub-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 .sub-in { animation: sub-in 0.2s ease-out both; }
+/* An incident nobody has started investigating: the alerting service's node and the Investigate button pulse. Only a box-shadow animates, never a
+   size or position, so the map's geometry cannot move. Stops when the investigation starts (the attribute is removed). Reduced motion: a static ring. */
+@keyframes attention-ring { 0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55), 0 0 0 0 rgba(220, 38, 38, 0.25); } 70% { box-shadow: 0 0 0 9px rgba(220, 38, 38, 0), 0 0 0 16px rgba(220, 38, 38, 0); } 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0), 0 0 0 0 rgba(220, 38, 38, 0); } }
+[data-attention="true"] { animation: attention-ring 1.8s ease-out infinite; }
+@keyframes attention-ring-amber { 0% { box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.55), 0 0 0 0 rgba(217, 119, 6, 0.25); } 70% { box-shadow: 0 0 0 9px rgba(217, 119, 6, 0), 0 0 0 16px rgba(217, 119, 6, 0); } 100% { box-shadow: 0 0 0 0 rgba(217, 119, 6, 0), 0 0 0 0 rgba(217, 119, 6, 0); } }
+[data-attention="true"][data-health="degraded"] { animation-name: attention-ring-amber; }
+.cta-attention { animation: attention-ring 1.8s ease-out infinite; }
+[data-focus="true"] { outline: 3px solid var(--color-accent); outline-offset: 3px; }
+/* A resolved incident leaves the Overview: down and to the left, fading. Only the card moves; the dependency map is not touched. */
+@keyframes incident-leave { to { opacity: 0; transform: translate(-56px, 48px) scale(0.985); } }
+.incident-leave { animation: incident-leave 0.5s ease-in forwards; pointer-events: none; }
+@keyframes handoff { to { stroke-dashoffset: -20; } }
+.handoff-line { stroke-dasharray: 4 6; animation: handoff 0.8s linear infinite; }
+@keyframes tile-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.tile-in { animation: tile-in 0.28s ease-out both; }
 .pie-slice { transition: transform 0.18s ease-out; }
 @media (prefers-reduced-motion: reduce) {
-  .skeleton, .pulse, .edge-flow, .route-in, .sheet-in, .drawer-in, .drawer-in-left, .sub-in { animation: none; }
+  .skeleton, .pulse, .edge-flow, .route-in, .sheet-in, .drawer-in, .drawer-in-left, .sub-in, .cta-attention, .handoff-line, .tile-in, .incident-leave { animation: none; }
+  [data-attention="true"] { animation: none; box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.35); }
+  .cta-attention { box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.35); }
   .pie-slice { transition: none; }
 }
 @media (prefers-reduced-motion: reduce) { .react-flow__edge.animated path { animation: none !important; } }
@@ -246,3 +263,19 @@ select.input { padding-right: 6px; }
 @keyframes alert-shake { 0%, 100% { transform: translateX(0); } 15% { transform: translateX(-5px); } 35% { transform: translateX(4px); } 55% { transform: translateX(-3px); } 75% { transform: translateX(2px); } }
 .alert-shake { animation: alert-shake 0.7s ease-in-out 1; }
 @media (prefers-reduced-motion: reduce) { .alert-shake { animation: none; outline: 2px solid color-mix(in srgb, var(--color-crit, #dc2626) 55%, transparent); outline-offset: 2px; } }
+
+/* Predicted impact of an injected fault (from the call graph, not measured): a dashed amber outline that settles in as the cascade reaches a service. */
+@keyframes impact-in { from { outline-color: transparent; outline-offset: 8px; } to { outline-color: #d97706; outline-offset: 3px; } }
+[data-impact="reached"] { outline: 2px dashed #d97706; outline-offset: 3px; animation: impact-in 0.5s ease-out 1; }
+[data-impact="source"] { outline: 2px solid #1f2937; outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { [data-impact="reached"] { animation: none; } }
+
+/* The incident card: the WHOLE card shakes in a short repeating cycle while it needs attention, then rests. */
+@keyframes card-attention { 0%, 62%, 100% { transform: translateX(0); } 4% { transform: translateX(-7px); } 10% { transform: translateX(6px); } 16% { transform: translateX(-5px); } 22% { transform: translateX(4px); } 28% { transform: translateX(-2px); } 34% { transform: translateX(0); } }
+.card-attention { animation: card-attention 3.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .card-attention { animation: none; outline: 2px solid color-mix(in srgb, var(--color-crit, #dc2626) 55%, transparent); outline-offset: 2px; } }
+/* Dismissal: the entire card slides out to the left, then is removed. */
+@keyframes card-dismiss { to { transform: translateX(-115%); opacity: 0; } }
+.card-dismiss { animation: card-dismiss 0.5s cubic-bezier(0.4, 0, 0.6, 1) forwards; }
+@media (prefers-reduced-motion: reduce) { .card-dismiss { animation: none; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { [data-attention="true"][data-health="degraded"] { animation: none; } }

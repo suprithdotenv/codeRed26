@@ -70,6 +70,13 @@ class IncidentSummary(BaseModel):
     assignee: str | None = None
     resolution_note: str | None = None
     investigation_hold: str | None = None
+    # Services with an alert in this incident (observed). `service` above is the STRUCTURAL suspected origin among them, explained by origin_basis.
+    alerting_services: list[str] = []
+    origin_basis: str | None = None
+    # The one definition of "this incident still needs a first investigation": active, no investigation round exists, not on hold, and it is
+    # alerting now or was detected recently. The frontend only displays it.
+    needs_investigation: bool = False
+    dismissed_at: datetime | None = None
 
 
 class IncidentDetail(IncidentSummary):

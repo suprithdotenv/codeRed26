@@ -74,6 +74,8 @@ def _no_alert_since(iid, when):
         inc = db.get(Incident, iid)
         inc.last_updated_at = when
         inc.last_alert_at = when
+        for a in inc.alerts:
+            a.last_seen_at = when          # per-service health follows each alert's own last-seen time
         db.commit()
     finally:
         db.close()
@@ -417,7 +419,7 @@ def test_quiet_incident_starts_monitoring_and_resolves_only_after_five_healthy_c
         _sweep()
         assert _state(client, iid) == ("open", "monitoring"), f"resolved too early after check {k}"
     last = _sweep()                                             # the fifth consecutive healthy check
-    assert last["resolved"] == [iid] and _state(client, iid) == ("resolved", "recovered")
+    assert last["resolved"] == [iid] and _state(client, iid) == ("open", "recovered")
     v = client.get(f"/api/v1/incidents/{iid}/recovery").json()
     assert v["started_automatically"] is True and v["required"] == 5
     assert [e["event"] for e in v["events"]] == ["auto_started"]
@@ -434,7 +436,7 @@ def test_an_unhealthy_check_resets_the_streak(client, fast):
         _sweep()
         assert _state(client, iid)[0] == "open"
     _sweep()
-    assert _state(client, iid) == ("resolved", "recovered")
+    assert _state(client, iid) == ("open", "recovered")
 
 
 def test_signals_that_cannot_be_verified_never_resolve(client, fast):
@@ -506,7 +508,7 @@ def test_refire_on_the_last_check_discards_the_streak_and_needs_five_new_healthy
         if state[0] == "resolved":
             break
     v = client.get(f"/api/v1/incidents/{iid}/recovery").json()
-    assert state == ("resolved", "recovered")
+    assert state == ("open", "recovered")
     assert len(v["history"]) - before == 5 and v["history"][-1]["consecutive_healthy"] == 5   # five NEW checks, none reused
     assert [e["event"] for e in v["events"]] == ["auto_started", "auto_reopened", "auto_started"]
 
@@ -516,7 +518,7 @@ def test_engineer_started_verification_keeps_its_own_rules(client, fast):
     assert client.post(f"/api/v1/incidents/{iid}/recovery/start").status_code == 200
     for _ in range(3):
         _sweep(Settings(_env_file=None))                        # switch off: manual verification is still checked
-    assert _state(client, iid) == ("resolved", "recovered")     # 3 checks, as before
+    assert _state(client, iid) == ("open", "recovered")     # 3 checks, as before
     assert client.get(f"/api/v1/incidents/{iid}/recovery").json()["required"] == 3
 
 
@@ -572,7 +574,7 @@ def _health(client, sid):
 
 def test_a_service_with_a_fresh_incident_shows_failing_and_a_quiet_one_does_not(client):
     from app.db.models import WorkerHeartbeat
-    iid = post(client, "paymentservice", "replicas_available")["incident_id"]
+    iid = post(client, "paymentservice", "replicas_available", current_value=0)["incident_id"]   # telemetry: no replicas available
     db = SessionLocal()
     try:
         db.add(WorkerHeartbeat(worker_id="w", last_poll_at=datetime.now(timezone.utc), last_success_at=datetime.now(timezone.utc), interval_seconds=30))
@@ -584,6 +586,21 @@ def test_a_service_with_a_fresh_incident_shows_failing_and_a_quiet_one_does_not(
     health, reason, ids = _health(client, "paymentservice")
     assert health == "healthy" and iid in reason and ids == [iid]                       # honest reason; still linked to the incident
     assert _health(client, "checkoutservice")[0] == "healthy"                           # callers are no longer 'degraded' by it either
+
+
+def test_health_comes_from_telemetry_not_from_incident_severity_or_dependencies(client):
+    """A critical alert whose value shows degradation is Degraded, not Failing; its callers keep their own health; it is not called the root cause."""
+    from app.db.models import WorkerHeartbeat
+    post(client, "paymentservice", "error_rate", current_value=12)       # critical rule fired, but only 12 % of requests fail
+    db = SessionLocal()
+    try:
+        db.add(WorkerHeartbeat(worker_id="w", last_poll_at=datetime.now(timezone.utc), last_success_at=datetime.now(timezone.utc), interval_seconds=30))
+        db.commit()
+    finally:
+        db.close()
+    assert _health(client, "paymentservice")[0] == "degraded"
+    assert _health(client, "checkoutservice")[0] == "healthy"            # depends on it, shows no anomaly of its own
+    assert _health(client, "frontend")[0] == "healthy"
 
 
 def test_a_services_own_incident_wins_over_a_neighbour_match(client):
@@ -657,3 +674,179 @@ def test_recovery_ignores_a_memory_level_shift_the_detector_would_not_alert_on(c
         assert sigs["memory_pct"]["state"] == "unhealthy"
     finally:
         db.close()
+
+
+def test_verified_recovery_does_not_close_the_incident_only_the_engineer_does(client):
+    """Recovery verified (healthy telemetry) is a fact about the service. Closing the incident is a human decision, with a written reason."""
+    from app.db.models import Incident
+    iid = post(client, "paymentservice", "error_rate")["incident_id"]
+    db = SessionLocal()
+    try:
+        inc = db.get(Incident, iid); inc.recovery_status = "recovered"; db.commit()
+    finally:
+        db.close()
+    assert client.get(f"/api/v1/incidents/{iid}").json()["status"] != "resolved"
+    assert client.post(f"/api/v1/incidents/{iid}/resolve", json={"note": "ok"}).status_code == 422          # a real note is required
+    r = client.post(f"/api/v1/incidents/{iid}/resolve", json={"note": "Verified healthy for 5 checks; closing."})
+    assert r.status_code == 200
+    d = client.get(f"/api/v1/incidents/{iid}").json()
+    assert d["status"] == "resolved" and d["recovery_status"] == "recovered"
+
+
+def _topo(client):
+    return {n["id"]: n for n in client.get("/api/v1/topology").json()["nodes"]}
+
+
+def _wake_worker():
+    from app.db.models import WorkerHeartbeat
+    db = SessionLocal()
+    try:
+        db.add(WorkerHeartbeat(worker_id="w", last_poll_at=datetime.now(timezone.utc), last_success_at=datetime.now(timezone.utc), interval_seconds=30)); db.commit()
+    finally:
+        db.close()
+
+
+def test_every_alerting_service_is_observed_degraded_but_only_one_is_the_structural_origin(client):
+    """INC-074 in the field: productcatalogservice raised pods_unready, then its callers frontend and recommendationservice raised their own latency alerts.
+    Each of the three has telemetry of its own, so each is Degraded; only the deepest one is the *structural* suspected origin. An unrelated service stays healthy."""
+    iid = post(client, "productcatalogservice", "pods_unready", current_value=1, trigger="critical_rule", at=NOW)["incident_id"]
+    post(client, "frontend", "latency_p95", current_value=667, unit="ms", trigger="statistical", at=NOW + timedelta(seconds=50))
+    post(client, "recommendationservice", "latency_p95", current_value=98, unit="ms", trigger="statistical", at=NOW + timedelta(seconds=80))
+    _wake_worker()
+    t = _topo(client)
+    for svc in ("productcatalogservice", "frontend", "recommendationservice"):
+        assert t[svc]["health"] == "degraded" and t[svc]["is_alerting"] is True, svc
+        assert t[svc]["alert_signals"][0]["incident_id"] == iid
+    assert t["productcatalogservice"]["is_suspected_origin"] and not t["frontend"]["is_suspected_origin"]
+    assert "structural hypothesis" in t["productcatalogservice"]["origin_basis"] and "direct signal" in t["productcatalogservice"]["origin_basis"]
+    assert t["checkoutservice"]["health"] == "healthy" and t["checkoutservice"]["is_alerting"] is False      # a caller with no alert of its own
+    inc = client.get(f"/api/v1/incidents/{iid}").json()
+    assert inc["alerting_services"][0] == "productcatalogservice" and set(inc["alerting_services"]) == {"productcatalogservice", "frontend", "recommendationservice"}
+    assert "statistical" not in inc["origin_basis"] and "direct signal" in inc["origin_basis"]
+
+
+def test_origin_basis_says_when_the_origin_rests_on_a_statistical_anomaly_only(client):
+    iid = post(client, "paymentservice", "latency_p95", trigger="statistical", current_value=300, unit="ms")["incident_id"]
+    assert "statistical anomaly only" in client.get(f"/api/v1/incidents/{iid}").json()["origin_basis"]
+
+
+def test_needs_investigation_is_one_server_side_definition(client):
+    from app.db.models import InvestigationRound
+    iid = post(client, "paymentservice", "error_rate", at=datetime.now(timezone.utc))["incident_id"]
+    assert client.get(f"/api/v1/incidents/{iid}").json()["needs_investigation"] is True
+    db = SessionLocal()
+    try:
+        db.add(InvestigationRound(incident_id=iid, round=1, status="completed", model="m", duration_ms=1, context_chars=1, started_at=datetime.now(timezone.utc))); db.commit()
+    finally:
+        db.close()
+    assert client.get(f"/api/v1/incidents/{iid}").json()["needs_investigation"] is False                    # an investigation exists
+    old = post(client, "adservice", "error_rate", at=datetime.now(timezone.utc) - timedelta(hours=3))["incident_id"]
+    _no_alert_since(old, datetime.now(timezone.utc) - timedelta(hours=3))
+    assert client.get(f"/api/v1/incidents/{old}").json()["needs_investigation"] is False                    # old and quiet: backlog, not an alarm
+
+
+def test_dismiss_removes_the_card_only_and_changes_no_other_lifecycle_fact(client):
+    iid = post(client, "paymentservice", "error_rate", at=datetime.now(timezone.utc))["incident_id"]
+    r = client.post(f"/api/v1/incidents/{iid}/dismiss", json={"actor": "eng"})
+    assert r.status_code == 200
+    d = client.get(f"/api/v1/incidents/{iid}").json()
+    assert d["dismissed_at"] and d["acknowledged_at"]                         # acknowledged and dismissed from the overview
+    assert d["status"] in ("open", "investigating", "awaiting_review") and d["recovery_status"] != "recovered"   # not resolved, not recovered
+    assert iid in {i["id"] for i in client.get("/api/v1/incidents").json()["items"]}   # history intact
+    assert _topo(client)["paymentservice"]["health"] == "degraded" or _topo(client)["paymentservice"]["health"] == "unknown"  # the service state is untouched
+
+
+def test_impact_steps_follow_callers_breadth_first_and_leave_unrelated_services_out():
+    from app.services.live import impact_steps
+    from app.services.topology import get_topology
+    topo = get_topology()
+    steps = impact_steps(topo, "productcatalogservice")
+    got = {s["service"]: s["depth"] for s in steps}
+    assert set(got) == topo.transitive_callers("productcatalogservice")      # exactly the callers, transitively
+    assert got["frontend"] == 1 and got["checkoutservice"] == 1 and got["loadgenerator"] == 2
+    assert "redis-cart" not in got and "paymentservice" not in got            # callees and unrelated services are never impacted
+    assert all(a["depth"] <= b["depth"] for a, b in zip(steps, steps[1:]))    # outward, in order
+
+
+def test_event_bus_orders_replays_and_reports_gaps():
+    from app.services.events import EventBus
+    b = EventBus()
+    a, c = b.publish("x"), b.publish("y")
+    assert c["seq"] == a["seq"] + 1
+    ev, gap = b.since(a["seq"])
+    assert [e["event_type"] for e in ev] == ["y"] and not gap
+    for _ in range(600):
+        b.publish("z")
+    assert b.since(0)[1] is True                                              # asked for more than is kept: resync from REST
+
+
+def _experiment(db, **kw):
+    from app.db.models import Experiment
+    now = datetime.now(timezone.utc)
+    e = Experiment(id=kw.pop("id", "EXP-T1"), scenario="cpu_stress", target="paymentservice", params={}, duration_s=120, status="running", triggered_by="t",
+                   original={}, steps=[], created_at=now - timedelta(seconds=40), started_at=now - timedelta(seconds=30), **kw)
+    db.add(e); db.commit()
+    return e
+
+
+def test_injection_progress_is_driven_by_facts_not_timers(client):
+    from app.db.models import Experiment
+    from app.services import events, live
+    db = SessionLocal()
+    try:
+        _experiment(db)
+        p = live.injection_progress(db)
+        st = {s["id"]: s["state"] for s in p["stages"]}
+        assert st["prepare"] == "done" and st["inject"] == "done"
+        assert st["telemetry"] == "current" and st["alert"] == "pending" and st["incident"] == "pending"      # nothing detected yet, however long it has been
+        assert p["outcome"] == "running" and p["incident"] is None and p["can_stop"] is True
+        # a real alert on the target, inside the window, creates the incident
+        iid = post(client, "paymentservice", "error_rate", at=datetime.now(timezone.utc))["incident_id"]
+        events.publish("incident.created", incident_id=iid, service_id="paymentservice")
+        p = live.injection_progress(db)
+        st = {s["id"]: s["state"] for s in p["stages"]}
+        assert st["alert"] == "done" and st["incident"] == "done" and st["publish"] == "done"
+        assert p["outcome"] == "detected" and p["incident"]["id"] == iid and p["incident"]["alert"]["metric"] == "error_rate"
+    finally:
+        db.close()
+
+
+def test_a_finished_run_that_never_alerted_says_so_and_a_failed_injection_reports_its_error(client):
+    from app.services import live
+    db = SessionLocal()
+    try:
+        e = _experiment(db, id="EXP-T2")
+        e.status, e.ended_at, e.rollback_status = "completed", datetime.now(timezone.utc), "done"; db.commit()
+        p = live.injection_progress(db)
+        st = {s["id"]: s["state"] for s in p["stages"]}
+        assert p["outcome"] == "no_detection" and st["telemetry"] == "failed" and st["publish"] == "pending" and p["reason"]
+        e2 = _experiment(db, id="EXP-T3")
+        e2.status, e2.started_at, e2.error = "failed", None, "injection failed: boom"; db.commit()
+        db.refresh(e2)
+        p = live.injection_progress(db)
+        assert p["outcome"] == "failed" and p["error"] == "injection failed: boom" and {s["id"]: s["state"] for s in p["stages"]}["inject"] == "failed" and p["can_rollback"]
+    finally:
+        db.close()
+
+
+def test_a_recommendation_without_a_command_is_advice_not_blocked_and_a_fallback_is_offered_once(client):
+    from app.db.models import Incident, Remediation
+    from app.core.config import get_settings
+    from app.services import investigation as inv
+    from app.services.topology import get_topology
+    iid = post(client, "paymentservice", "pods_unready", current_value=1, trigger="critical_rule")["incident_id"]
+    db = SessionLocal()
+    try:
+        inc = db.get(Incident, iid)
+        # Gemini answered with prose and no command: advice, approvable, nothing "blocked"
+        adv = inv.propose_remediation(db, get_settings(), inc, get_topology(), action="Review the probe settings", rationale="r", command=None, risks=[], expected_outcome="e", source="gemini", evidence=[])
+        assert adv.status == "proposed" and adv.safety_verdict == "advisory" and adv.command is None
+        assert inv.ensure_recommendation(db, get_settings(), inc, get_topology()) is None          # a usable one exists: no duplicate
+        db.delete(adv); db.commit()
+        r = inv.ensure_recommendation(db, get_settings(), inc, get_topology())                       # nothing usable: a rule-based one from the incident's own alert
+        assert r.source == "rules" and r.status == "proposed" and r.safety_verdict == "allowed"
+        assert r.command == f"kubectl rollout restart deployment/paymentservice -n {get_settings().kubernetes_namespace}" and "pods_unready" in r.rationale
+        assert inv.ensure_recommendation(db, get_settings(), inc, get_topology()) is None          # idempotent
+    finally:
+        db.close()
+    assert client.post(f"/api/v1/incidents/{iid}/remediations/suggest").status_code == 200

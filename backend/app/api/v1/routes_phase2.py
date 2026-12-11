@@ -14,18 +14,22 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.db.models import (Alert, ClaimVerification, EngineerDecision, EvidenceRecord, Incident, InvestigationRound,
-                           Remediation, RecoveryCheck, utcnow)
+                           Remediation, RemediationExecution, RecoveryCheck, utcnow)
 from app.db.session import SessionLocal, get_db
 from app.schemas.common import SourceState
+from app.services import chaos
 from app.services import detection as det
 from app.services import evidence as E
 from app.services import gemini as G
 from app.services import investigation as inv_svc
 from app.services import recovery as rec
+from app.services import remediation_exec as rx
 from app.services import verification as V
 from app.services.prom import CATALOG, query_range, service_series
 from app.services.redaction import redact
 from app.services.topology import Topology, get_topology
+
+from app.services.events import publish as events_publish
 
 router = APIRouter(prefix="/api/v1")
 _cache: dict[str, tuple[float, object]] = {}
@@ -185,12 +189,12 @@ def start_investigation(incident_id: str, bg: BackgroundTasks, body: Investigate
     return {"incident_id": incident_id, "status": "started", "sources": sorted(chosen) if chosen else "all"}
 
 
-def _run_follow_up(incident_id: str, retry: bool = False):
+def _run_follow_up(incident_id: str, retry: bool = False, engineer_turn: bool = False, message_id: int | None = None):
     db = SessionLocal()
     try:
         inc = db.get(Incident, incident_id)
         try:
-            inv_svc.continue_investigation(db, get_settings(), inc, get_topology(), retry=retry)
+            inv_svc.continue_investigation(db, get_settings(), inc, get_topology(), retry=retry, engineer_turn=engineer_turn, message_id=message_id)
         except inv_svc.FollowUpError:
             pass
         except Exception:                      # never leave the incident stuck in "investigating"
@@ -223,6 +227,60 @@ def run_follow_up(incident_id: str, bg: BackgroundTasks, db: Session = Depends(g
     db.commit()
     bg.add_task(_run_follow_up, incident_id, retry)
     return {"incident_id": incident_id, "status": "started", "next_round": st["rounds_used"] + 1, "max_rounds": st["max_rounds"]}
+
+
+class EngineerRequest(BaseModel):
+    source: Literal["prometheus", "loki", "jaeger", "kubernetes"]
+    service: str = Field(max_length=60)
+    reason: str = Field(min_length=10, max_length=300)
+    metric: str | None = Field(default=None, max_length=40)
+    contains: str | None = Field(default=None, max_length=60)
+    errors_only: bool | None = None
+
+
+class EngineerRequestBody(BaseModel):
+    requests: list[EngineerRequest] = Field(min_length=1, max_length=4)
+
+
+@router.post("/incidents/{incident_id}/investigation/request-evidence", status_code=202)
+def request_more_evidence(incident_id: str, body: EngineerRequestBody, bg: BackgroundTasks, db: Session = Depends(get_db),
+                          s: Settings = Depends(get_settings), topo: Topology = Depends(get_topology)):
+    """Engineer action: ask for telemetry Gemini did not request, then continue the investigation with it. Same validation as Gemini's requests."""
+    inc = _inc(db, incident_id)
+    if inc.status == "investigating":
+        raise HTTPException(409, "an investigation step is already running")
+    try:
+        res = inv_svc.add_engineer_requests(db, s, inc, topo, [r.model_dump(exclude_none=True) for r in body.requests])
+    except inv_svc.FollowUpError as e:
+        raise HTTPException(409, str(e)) from e
+    inc.status = "investigating"
+    db.commit()
+    bg.add_task(_run_follow_up, incident_id, False)
+    return {"incident_id": incident_id, "status": "started", "accepted": res["accepted"], "refused": res["refused"]}
+
+
+class MessageBody(BaseModel):
+    kind: Literal["context", "question"]
+    text: str = Field(min_length=3, max_length=1000)
+    actor: str = Field(default="engineer", max_length=80)
+
+
+@router.post("/incidents/{incident_id}/investigation/messages", status_code=202)
+def post_engineer_message(incident_id: str, body: MessageBody, bg: BackgroundTasks, db: Session = Depends(get_db), s: Settings = Depends(get_settings)):
+    """The engineer adds context for Gemini, or asks it a question. Context is stored and goes with the next round. A question starts the next
+    round now (a real Gemini call, counted against the round limit). Neither is evidence, and neither fetches telemetry."""
+    inc = _inc(db, incident_id)
+    if inc.status == "investigating":
+        raise HTTPException(409, "an investigation round is running; wait for it to finish")
+    try:
+        m = inv_svc.add_engineer_message(db, s, inc, body.kind, body.text, body.actor)
+    except inv_svc.FollowUpError as e:
+        raise HTTPException(409, str(e)) from e
+    if body.kind == "question":
+        inc.status = "investigating"
+        db.commit()
+        bg.add_task(_run_follow_up, incident_id, False, True, m.id)
+    return {"incident_id": incident_id, "id": m.id, "kind": m.kind, "started_round": body.kind == "question"}
 
 
 class HoldBody(BaseModel):
@@ -275,6 +333,19 @@ def acknowledge(incident_id: str, body: ActorBody, db: Session = Depends(get_db)
     if inc.acknowledged_at is None:
         inc.acknowledged_at, inc.acknowledged_by = utcnow(), body.actor
     return _wf(db, inc, "acknowledge", body.actor, body.note)
+
+
+@router.post("/incidents/{incident_id}/dismiss")
+def dismiss(incident_id: str, body: ActorBody, db: Session = Depends(get_db)):
+    """Removes the incident's card from the Overview alert area, and acknowledges it. It changes nothing else: services stay as their telemetry shows,
+    the incident stays open and listed, and nothing is resolved or recovered by it."""
+    inc = _inc(db, incident_id)
+    if inc.acknowledged_at is None:
+        inc.acknowledged_at, inc.acknowledged_by = utcnow(), body.actor
+    if inc.dismissed_at is None:
+        inc.dismissed_at, inc.dismissed_by = utcnow(), body.actor
+        events_publish("incident.dismissed", incident_id=inc.id, service_id=inc.service)
+    return _wf(db, inc, "dismiss", body.actor, body.note)
 
 
 @router.post("/incidents/{incident_id}/assign")
@@ -388,7 +459,8 @@ def investigation_view(incident_id: str, db: Session = Depends(get_db), s: Setti
                     "input_tokens": r.input_tokens, "output_tokens": r.output_tokens, "retries": r.retries, "http_statuses": r.http_statuses,
                     "error": r.error, "evidence_requests": r.evidence_requests, "reasoning_status": r.reasoning_status,
                     "sources": r.sources, "evidence_sent": r.evidence_sent,
-                    "hypotheses": r.hypotheses, "started_at": r.started_at} for r in rounds],
+                    "hypotheses": r.hypotheses, "started_at": r.started_at,
+                    "engineer_answer": r.engineer_answer, "trigger_message_id": r.trigger_message_id} for r in rounds],
         "claims": [{"id": c.id, "hypothesis_rank": c.hypothesis_rank, "type": c.claim_type, "text": c.text, "evidence_ids": c.evidence_ids,
                     "outcome": c.outcome, "checks": c.checks, "round": c.round} for c in claims],
         "verification_summary": V.support_rate([{"claim_type": x["claim_type"], "outcome": x["outcome"], "checks": x["checks"]} for x in results]) if results else None,
@@ -422,7 +494,7 @@ def diagnosis_decision(incident_id: str, body: DiagnosisDecision, db: Session = 
 @router.get("/incidents/{incident_id}/decisions")
 def decisions(incident_id: str, db: Session = Depends(get_db)):
     _inc(db, incident_id)
-    return [{"id": d.id, "kind": d.kind, "decision": d.decision, "note": d.note, "corrected_cause": d.corrected_cause, "actor": d.actor, "created_at": d.created_at}
+    return [{"id": d.id, "kind": d.kind, "decision": d.decision, "note": d.note, "corrected_cause": d.corrected_cause, "actor": d.actor, "remediation_id": d.remediation_id, "created_at": d.created_at}
             for d in db.scalars(select(EngineerDecision).where(EngineerDecision.incident_id == incident_id).order_by(EngineerDecision.id))]
 
 
@@ -437,6 +509,14 @@ def _rem_out(r: Remediation) -> dict:
 def list_remediations(incident_id: str, db: Session = Depends(get_db)):
     _inc(db, incident_id)
     return [_rem_out(r) for r in db.scalars(select(Remediation).where(Remediation.incident_id == incident_id).order_by(Remediation.id))]
+
+
+@router.post("/incidents/{incident_id}/remediations/suggest")
+def suggest_remediation(incident_id: str, db: Session = Depends(get_db), s: Settings = Depends(get_settings), topo: Topology = Depends(get_topology)):
+    """A rule-based suggestion from the incident's own alert, used when Gemini gave no usable recommendation. Adds nothing if one already exists."""
+    inc = _inc(db, incident_id)
+    r = inv_svc.ensure_recommendation(db, s, inc, topo)
+    return {"created": r is not None, "remediation": _rem_out(r) if r else None}
 
 
 class RemediationIn(BaseModel):
@@ -457,7 +537,7 @@ def propose_manual(incident_id: str, body: RemediationIn, db: Session = Depends(
 
 
 class RemediationDecision(BaseModel):
-    decision: Literal["approve", "reject", "block", "defer", "more_evidence"]
+    decision: Literal["approve", "reject", "block", "defer", "more_evidence", "applied"]
     note: str | None = Field(default=None, max_length=1000)
     actor: str = Field(default="engineer", max_length=80)
 
@@ -468,6 +548,15 @@ def remediation_decision(incident_id: str, rid: int, body: RemediationDecision, 
     r = db.get(Remediation, rid)
     if r is None or r.incident_id != incident_id:
         raise HTTPException(404, "remediation not found")
+    if body.decision == "applied":
+        # The engineer attests that they applied the approved change themselves. TRACE did not do it and cannot see it; recovery is still judged from telemetry.
+        if r.status != "approved":
+            raise HTTPException(409, "only an approved recommendation can be marked as applied")
+        r.status = "applied"
+        db.add(EngineerDecision(incident_id=incident_id, kind="remediation", decision="applied", note=redact(body.note or "") or None, actor=body.actor, remediation_id=r.id))
+        inc.last_updated_at = utcnow()
+        db.commit()
+        return {**_rem_out(r), "note": "Recorded as applied by the engineer. TRACE did not run it; recovery is verified from live telemetry."}
     if r.status != "proposed":
         raise HTTPException(409, f"remediation is already {r.status}")
     if body.decision == "approve":
@@ -479,12 +568,76 @@ def remediation_decision(incident_id: str, rid: int, body: RemediationDecision, 
         pass                                  # a reason is encouraged in the UI, not required by the API
     # approve / reject / block close the recommendation; defer and more_evidence only RECORD the engineer's choice and leave it open
     r.status = {"approve": "approved", "reject": "rejected", "block": "blocked"}.get(body.decision, r.status)
-    db.add(EngineerDecision(incident_id=incident_id, kind="remediation", decision=body.decision, note=redact(body.note or "") or None, actor=body.actor))
+    if body.decision == "approve":
+        ok_, _chk, parsed_ = rx.parse(r, get_topology(), get_settings())
+        r.approved_binding = rx.binding(r, parsed_) if ok_ else None   # what exactly was approved; execution refuses if this later differs
+    db.add(EngineerDecision(incident_id=incident_id, kind="remediation", decision=body.decision, note=redact(body.note or "") or None, actor=body.actor, remediation_id=r.id))
     if body.decision == "approve":
         inc.recovery_status = "monitoring"
     inc.last_updated_at = utcnow()
     db.commit()
-    return {**_rem_out(r), "note": "TRACE does not execute remediation. Apply the approved command yourself; recovery is then verified from live telemetry."}
+    return {**_rem_out(r), "note": "Approval is a record, not an action. Nothing has run. Either apply the command yourself, or (if execution is enabled on this server) use Execute as a separate step."}
+
+
+# ------------------------------------------------------------------ execution of an approved remediation
+class ExecuteBody(BaseModel):
+    actor: str = "engineer"
+    confirm: bool = False
+
+
+def _exec_out(e: RemediationExecution) -> dict:
+    return {"id": e.id, "incident_id": e.incident_id, "remediation_id": e.remediation_id, "status": e.status, "operation": e.operation, "preflight": e.preflight,
+            "log": e.log, "snapshot": e.snapshot, "actor": e.actor, "started_at": e.started_at, "finished_at": e.finished_at,
+            "reversible": rx.rollback_body(e.snapshot, e.operation) is not None if e.operation and e.snapshot else False}
+
+
+@router.get("/incidents/{incident_id}/executions")
+def executions(incident_id: str, db: Session = Depends(get_db), s: Settings = Depends(get_settings)):
+    _inc(db, incident_id)
+    rows = db.scalars(select(RemediationExecution).where(RemediationExecution.incident_id == incident_id).order_by(RemediationExecution.id)).all()
+    live = None
+    if rows and rows[-1].operation.get("service") and rows[-1].status in ("executed", "rolled_back"):
+        live = rx.workload(chaos.get_kube(), rows[-1].operation["service"])
+    return {"enabled": s.execution_enabled, "namespace": s.kubernetes_namespace, "items": [_exec_out(e) for e in rows], "workload": live,
+            "note": "Execution applies only an engineer-approved, allowlisted change. It never declares recovery: that is judged from live telemetry."}
+
+
+@router.post("/incidents/{incident_id}/remediations/{rid}/execute", status_code=200)
+def execute_remediation(incident_id: str, rid: int, body: ExecuteBody, db: Session = Depends(get_db), s: Settings = Depends(get_settings)):
+    inc = _inc(db, incident_id)
+    r = db.get(Remediation, rid)
+    if r is None or r.incident_id != incident_id:
+        raise HTTPException(404, "remediation not found")
+    if not body.confirm:
+        raise HTTPException(422, "execution needs an explicit confirmation (confirm: true) as its own step after approval")
+    if not s.execution_enabled:
+        raise HTTPException(403, "execution is disabled on this server (TRACE_EXECUTION_ENABLED is not set); nothing was changed")
+    try:
+        ex = rx.execute(db, s, get_topology(), inc, r, body.actor, chaos.get_kube())
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
+    db.add(EngineerDecision(incident_id=incident_id, kind="remediation", decision="executed" if ex.status == "executed" else f"execution_{ex.status}",
+                            note=f"execution #{ex.id}", actor=body.actor, remediation_id=r.id))
+    db.commit()
+    return _exec_out(ex)
+
+
+@router.post("/incidents/{incident_id}/executions/{eid}/rollback")
+def rollback_execution(incident_id: str, eid: int, body: ExecuteBody, db: Session = Depends(get_db), s: Settings = Depends(get_settings)):
+    _inc(db, incident_id)
+    ex = db.get(RemediationExecution, eid)
+    if ex is None or ex.incident_id != incident_id:
+        raise HTTPException(404, "execution not found")
+    if not body.confirm:
+        raise HTTPException(422, "rollback needs an explicit confirmation (confirm: true)")
+    r = db.get(Remediation, ex.remediation_id)
+    try:
+        ex = rx.roll_back(db, s, get_topology(), ex, r, chaos.get_kube())
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
+    db.add(EngineerDecision(incident_id=incident_id, kind="remediation", decision="rolled_back" if ex.status == "rolled_back" else "rollback_failed", note=f"execution #{ex.id}", actor=body.actor, remediation_id=ex.remediation_id))
+    db.commit()
+    return _exec_out(ex)
 
 
 # ------------------------------------------------------------------ recovery

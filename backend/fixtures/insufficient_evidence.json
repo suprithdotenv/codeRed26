@@ -1,0 +1,22 @@
+{
+  "name": "insufficient-evidence-demo",
+  "description": "SIMULATED SCENARIO. A latency alert on checkoutservice where the log store and the Kubernetes API did not answer, no traces were captured, and the only metrics are two mild movements. The evidence cannot establish a cause.",
+  "sources": [
+    {"source": "prometheus", "label": "metrics (simulated)", "state": "OK", "detail": "2 simulated metric samples",
+     "records": [
+       {"kind": "metric", "id": "fx-metric-latency", "service": "checkoutservice", "offset_s": -120, "metric": "latency_p95", "value": 480, "unit": "ms", "relevance": 0.9,
+        "content": "p95 latency for checkoutservice: peak 480 ms at the end of the window; baseline median 210 ms over the preceding 60 samples"},
+       {"kind": "metric", "id": "fx-metric-errors", "service": "frontend", "offset_s": -60, "metric": "error_rate", "value": 1.1, "unit": "%", "relevance": 0.6,
+        "content": "Error rate for frontend: 1.1 % in the last minute; baseline median 0.8 % over the preceding 60 samples"}
+     ]},
+    {"source": "loki", "label": "logs (simulated)", "state": "ERROR", "detail": "The log store did not answer in this scenario, so no log lines were retrieved. This is a gap, not a finding.", "records": []},
+    {"source": "jaeger", "label": "traces (simulated)", "state": "EMPTY", "detail": "No traces were captured for the window in this scenario. A missing trace is not proof that nothing failed.", "records": []},
+    {"source": "kubernetes", "label": "cluster state (simulated)", "state": "ERROR", "detail": "The Kubernetes API did not answer in this scenario, so pod and event state is unknown.", "records": []}
+  ],
+  "follow_up": {
+    "prometheus": {"source": "prometheus", "label": "metrics (simulated)", "state": "OK", "detail": "1 simulated metric sample",
+      "records": [{"kind": "metric", "id": "fx-metric-cpu", "service": "checkoutservice", "offset_s": -30, "metric": "cpu_cores", "value": 0.11, "unit": "cores", "relevance": 0.5,
+                   "content": "CPU use for checkoutservice: 0.11 cores, inside its normal range of 0.05 to 0.2 cores"}]},
+    "loki": {"source": "loki", "label": "logs (simulated)", "state": "ERROR", "detail": "The log store still does not answer in this scenario.", "records": []}
+  }
+}

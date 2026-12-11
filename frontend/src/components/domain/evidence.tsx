@@ -188,7 +188,7 @@ export function EvidenceExplorer({ incidentId, cited }: { incidentId: string | n
 
       <TimelineChart entries={base} active={cat} onPick={(k) => { setCat("all"); pick(k); }} />
 
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
         <section className="card overflow-hidden" aria-label="Evidence stream">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
             <h2 className="flex items-center gap-3 text-[17px] font-semibold"><span className="grid size-8 place-items-center rounded-lg bg-accent-soft text-accent"><ListTree className="size-[18px]" /></span>Evidence stream</h2>
@@ -328,7 +328,7 @@ function Inspector({ e, bundle, cited }: { e: Entry | null; bundle?: EvidenceBun
           <dl className="grid grid-cols-[minmax(86px,auto)_minmax(0,1fr)] gap-x-3 gap-y-1 font-mono text-[12.5px]">
             {record.map(([k, v]) => <div key={k} className="contents"><dt className="text-dim">{k}</dt><dd className="break-all text-fg">: {v}</dd></div>)}
           </dl>
-          {r && <p className="mt-3 whitespace-pre-wrap break-words rounded-lg bg-surface p-2.5 font-mono text-[12.5px] leading-relaxed">{r.content}</p>}
+          {r && <p className="mt-3 whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-lg bg-surface p-2.5 font-mono text-[12.5px] leading-relaxed">{r.content}</p>}
           {r?.query && <details className="mt-2 text-[12.5px]"><summary className="cursor-pointer text-accent">Query used</summary><code className="id mt-1 block break-all rounded bg-surface px-2 py-1.5">{r.query}</code></details>}
           {r && Object.keys(m).length > 0 && <details className="mt-2 text-[12.5px]"><summary className="cursor-pointer text-accent">Raw record</summary><pre className="id mt-1 max-h-56 overflow-auto rounded bg-surface p-2.5 leading-relaxed">{JSON.stringify(m, null, 2)}</pre></details>}
           {r?.source_ref && <a className="mt-2 inline-flex items-center gap-1.5 text-[13px] text-accent hover:underline" href={r.source_ref} target="_blank" rel="noreferrer"><ExternalLink className="size-3.5" />Open the original record</a>}

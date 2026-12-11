@@ -3,16 +3,19 @@ read-only sources, normalise into EvidenceRecord rows, align on one UTC timeline
 Raw telemetry stays in Prometheus/Loki/Jaeger/Kubernetes; the DB keeps redacted snippets + a locator for each."""
 from __future__ import annotations
 
+import json
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.schemas.common import SourceState
 from app.db.models import EvidenceRecord, Incident, InvestigationRound, SourceResultRow, utcnow
 from app.services import adapters as A
 from app.services.topology import Topology
@@ -120,6 +123,30 @@ def freshness(db: Session, inc: Incident) -> dict:
             "stale": collected is None or (newest is not None and newest > collected)}
 
 
+def fixture_name(s: Settings) -> str | None:
+    if not s.evidence_fixture_file:
+        return None
+    return json.loads(Path(s.evidence_fixture_file).read_text()).get("name")
+
+
+def fixture_outcomes(s: Settings, ctx: "Context", *, follow_up_source: str | None = None) -> list[A.SourceOutcome]:
+    """Outcomes read from the simulated-scenario fixture. With follow_up_source, what the fixture says a request to that source returns; a source the
+    fixture does not define answers ERROR ("not available in this scenario"), never invented data."""
+    fx = json.loads(Path(s.evidence_fixture_file).read_text())
+    blocks = fx.get("follow_up", {}) if follow_up_source else {b["source"]: b for b in fx["sources"]}
+    if follow_up_source:
+        b = blocks.get(follow_up_source)
+        blocks = {follow_up_source: b} if b else {follow_up_source: {"source": follow_up_source, "state": "ERROR", "records": [],
+                                                                     "detail": f"{follow_up_source} has no data in this simulated scenario (nothing was queried)"}}
+    out = []
+    for name, b in blocks.items():
+        recs = [A.EvidenceDraft(name, r["kind"], r["id"], r.get("service"), ctx.end + timedelta(seconds=r.get("offset_s", 0)), r["content"],
+                                f"fixture://{fx['name']}", "(simulated scenario)", value=r.get("value"), unit=r.get("unit"), metric=r.get("metric"),
+                                relevance=r.get("relevance", 0.7), meta={"synthetic": True, "fixture": fx["name"]}) for r in b.get("records", [])]
+        out.append(A.SourceOutcome(name, b.get("label", f"{name} (simulated)"), SourceState[b["state"]], b.get("detail", ""), "(simulated scenario)", ctx.start, ctx.end, recs))
+    return out
+
+
 def collect_initial(db: Session, s: Settings, inc: Incident, topo: Topology, *, force: bool = True, wait: bool = True,
                     sources: set[str] | None = None) -> tuple[Context, list[EvidenceRecord]]:
     """Collect evidence for the incident's CURRENT state: the first call gathers the initial set (round 0); later calls are
@@ -141,6 +168,12 @@ def collect_initial(db: Session, s: Settings, inc: Incident, topo: Topology, *, 
         if inc.evidence_started_at is None:        # the lifecycle view reports the FIRST collection
             inc.evidence_started_at = utcnow()
             db.commit()
+        if s.evidence_fixture_file:
+            rows = persist(db, s, inc.id, rnd, ctx.environment, [o for o in fixture_outcomes(s, ctx) if want(o.source)])
+            if inc.evidence_completed_at is None and sources is None:
+                inc.evidence_completed_at = utcnow()
+                db.commit()
+            return ctx, rows
         affected = [x for x in ctx.services if x in set(ctx.alerting) | {ctx.origin}]
         jobs = [lambda: A.fetch_metrics(s, ctx.services, ctx.start, ctx.end, ctx.environment)] if want("prometheus") else []
         for svc in affected[:MAX_SCOPE_SERVICES] if want("loki") else []:
