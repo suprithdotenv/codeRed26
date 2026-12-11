@@ -37,6 +37,32 @@ def init_db() -> None:
     from app.db import models  # noqa: F401  (register tables)
 
     Base.metadata.create_all(engine)
+    _add_missing_columns(engine)
+
+
+def _add_missing_columns(eng) -> None:
+    """The schema has no migration tool. Adds columns introduced after a database was first created, idempotently."""
+    from sqlalchemy import inspect, text
+
+    if eng.dialect.name != "sqlite":
+        return
+    cols = {c["name"] for c in inspect(eng).get_columns("incidents")}
+    if "last_alert_at" not in cols:
+        with eng.begin() as cx:
+            cx.execute(text("ALTER TABLE incidents ADD COLUMN last_alert_at DATETIME"))
+            # Best available history: until now the only record was last_updated_at.
+            cx.execute(text("UPDATE incidents SET last_alert_at = last_updated_at WHERE last_alert_at IS NULL"))
+    # Lifecycle / evidence-selection columns. Old rows stay NULL: a timestamp that was never recorded is shown as "not recorded".
+    for table, name, ddl in [("incidents", "created_at", "DATETIME"), ("incidents", "evidence_started_at", "DATETIME"),
+                             ("incidents", "evidence_completed_at", "DATETIME"), ("alerts", "prom_alert", "VARCHAR(80)"),
+                             ("alerts", "prom_active_at", "DATETIME"), ("investigation_rounds", "sources", "JSON"),
+                             ("investigation_rounds", "evidence_sent", "INTEGER"), ("claim_verifications", "round", "INTEGER")]:
+        if not inspect(eng).has_table(table):
+            continue
+        have = {c["name"] for c in inspect(eng).get_columns(table)}
+        if name not in have:
+            with eng.begin() as cx:
+                cx.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
 
 
 def get_db() -> Iterator[Session]:

@@ -3,7 +3,9 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { SeriesChart } from "@/components/charts/SeriesChart";
 import { Notice, PageHead, Problem, Section, Skeleton, Status, type Tone } from "@/components/ui/primitives";
-import { useMonitoring, useOverview, useSeries } from "@/lib/hooks";
+import { useIncidents, useMonitoring, useOverview, useSeries } from "@/lib/hooks";
+import { ActivityFeed, RecoveryCard } from "@/components/command/feeds";
+import { KeyMetrics } from "@/components/graph/widgets";
 import type { MetricStatus } from "@/lib/types";
 import { ago, cn, fmtNum } from "@/lib/utils";
 
@@ -18,6 +20,7 @@ const RULES: [string, string][] = [
 ];
 
 export default function MonitoringPage() {
+  const incidents = useIncidents();
   const sp = useSearchParams();
   const mon = useMonitoring();
   const ov = useOverview();
@@ -110,6 +113,10 @@ export default function MonitoringPage() {
           </div>
         </div>
       </details>
+
+      <h2 className="t-h2 mb-3 mt-8">Detection and recovery</h2>
+      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2"><ActivityFeed /><RecoveryCard incidents={incidents.data?.items ?? []} loading={incidents.isLoading} /></div>
+      <div className="mt-4"><KeyMetrics minutes={60} /></div>
     </>
   );
 }

@@ -7,23 +7,25 @@ from datetime import datetime, timezone
 
 import httpx
 
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.schemas.common import SourceState
 
+# Namespace of the monitored application (TRACE_KUBERNETES_NAMESPACE, default "default").
+_NS = get_settings().kubernetes_namespace
 _SVC = r'"^(.+)-[a-z0-9]+-[a-z0-9]+$"'
 _SPAN = 'span_kind="SPAN_KIND_SERVER",span_name!~".*[Hh]ealth.*"'
 _ERR = f'traces_span_metrics_calls_total{{{_SPAN},status_code="STATUS_CODE_ERROR"}}'
 _ALL = f'traces_span_metrics_calls_total{{{_SPAN}}}'
-_CPU = 'rate(container_cpu_usage_seconds_total{namespace="default",container!=""}[1m])'
-_MEM = 'container_memory_working_set_bytes{namespace="default",container!=""}'
-_MEM_LIMIT = 'kube_pod_container_resource_limits{namespace="default",resource="memory"}'
-_RESTARTS = 'increase(kube_pod_container_status_restarts_total{namespace="default"}[5m])'
+_CPU = 'rate(container_cpu_usage_seconds_total{namespace="@NS@",container!=""}[1m])'.replace('@NS@', _NS)
+_MEM = 'container_memory_working_set_bytes{namespace="@NS@",container!=""}'.replace('@NS@', _NS)
+_MEM_LIMIT = 'kube_pod_container_resource_limits{namespace="@NS@",resource="memory"}'.replace('@NS@', _NS)
+_RESTARTS = 'increase(kube_pod_container_status_restarts_total{namespace="@NS@"}[5m])'.replace('@NS@', _NS)
 # 1 for a pod that was not Ready at any moment in the last 2 minutes (kube-state-metrics emits condition="false" = 1 while unready)
 # A replacement pod can become Ready between two 15 s scrapes, so the unready series alone may never be sampled (measured: it was
 # seen 3 of 3 times at 3 s sampling, but a pod that readies in under one scrape interval is invisible). A pod younger than 2 minutes
 # stays visible for the whole window whatever the timing, so the signal is the union of "was unready" and "was just created".
-_UNREADY_2M = ('(max by (pod)(max_over_time(kube_pod_status_ready{namespace="default",condition="false"}[2m]))'
-               ' or max by (pod)(((time() - kube_pod_created{namespace="default"}) < 120) * 0 + 1))')
+_UNREADY_2M = ('(max by (pod)(max_over_time(kube_pod_status_ready{namespace="@NS@",condition="false"}[2m]))'
+               ' or max by (pod)(((time() - kube_pod_created{namespace="@NS@"}) < 120) * 0 + 1))').replace('@NS@', _NS)
 
 
 def _by_pod(expr: str) -> str:
@@ -60,8 +62,8 @@ CATALOG: dict[str, MetricDef] = {m.name: m for m in [
     MetricDef("pods_unready", "Pods replaced or not ready (last 2 min)", "count",
               "sum by (service_name)(" + _by_pod(_UNREADY_2M) + ")", "up", False, 1.0, "cluster"),
     MetricDef("replicas_available", "Available replicas", "count",
-              'sum by (service_name)(label_replace(kube_deployment_status_replicas_available{namespace="default"},'
-              ' "service_name", "$1", "deployment", "(.*)"))', "down", False, 1.0, "cluster"),
+              'sum by (service_name)(label_replace(kube_deployment_status_replicas_available{namespace="@NS@"},'
+              ' "service_name", "$1", "deployment", "(.*)"))'.replace('@NS@', _NS), "down", False, 1.0, "cluster"),
 ]}
 
 _SERVICE_ID = re.compile(r"^[a-z0-9-]{1,60}$")

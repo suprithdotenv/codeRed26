@@ -10,8 +10,10 @@ test("Incidents: list reflects the backend and a row opens its detail", async ({
   await settle(page);
   await expect(page.getByText(`grouped into ${items.length} incidents`)).toBeVisible();
   await expect(page.getByText(new RegExp(`Active\\s*${active.length}`)).first()).toBeVisible();
-  const target = active[0];
-  await page.getByText(target.id, { exact: false }).first().click();
+  // the list is paged and ordered live-first, so open the first row actually on screen rather than the API's first item
+  const first = page.locator("a[href^='/incidents/INC-']").locator("visible=true").first();
+  const target = { id: ((await first.getAttribute("href")) ?? "").split("/").pop()!.split("?")[0] };
+  await first.click();
   await expect(page).toHaveURL(new RegExp(`/incidents/${target.id}`));
   await settle(page);
   await expect(page.getByText(target.id).first()).toBeVisible();
@@ -74,7 +76,7 @@ test("Experiments: history matches the backend; starting needs explicit confirma
   expect(body).toContain(list[0].id);
   const status = await apiJson("/admin/status");
   expect(status.active_experiment).toBeNull();           // the suite itself must never leave an experiment running
-  await expect(page.getByText("Pod failure").first()).toBeVisible();
+  await expect(page.getByText(list[0].label).first()).toBeVisible();      // the newest recorded experiment, by its label
   await noHorizontalOverflow(page);
 });
 
@@ -84,6 +86,9 @@ test("Overview: headline incident and service counts come from the backend", asy
   await page.goto("/");
   await settle(page);
   const body = await page.locator("body").innerText();
-  expect(body).toMatch(new RegExp(`${topo.nodes.filter((n: any) => n.health === "healthy").length} healthy`));
-  expect(body).toMatch(new RegExp(`${failing} failing of ${topo.nodes.length} services`));
+  const count = (h: string) => topo.nodes.filter((n: any) => n.health === h).length;
+  const tile = page.getByRole("region", { name: "Key figures" });
+  await expect(tile).toContainText(`${count("healthy")} healthy · ${count("degraded")} degraded · ${failing} failing`);
+  await expect(tile).toContainText(String(topo.nodes.length));
+  expect(body).toContain("Services monitored");
 });

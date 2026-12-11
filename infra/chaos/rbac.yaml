@@ -12,7 +12,7 @@ metadata: {name: trace-chaos, namespace: trace-system, labels: {app.kubernetes.i
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
-metadata: {name: trace-chaos, namespace: default, labels: {app.kubernetes.io/part-of: trace}}
+metadata: {name: trace-chaos, namespace: online-boutique, labels: {app.kubernetes.io/part-of: trace}}
 rules:
   # read what is needed to snapshot / verify
   - {apiGroups: ["apps"], resources: [deployments, replicasets], verbs: [get, list]}
@@ -32,6 +32,6 @@ rules:
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
-metadata: {name: trace-chaos, namespace: default, labels: {app.kubernetes.io/part-of: trace}}
+metadata: {name: trace-chaos, namespace: online-boutique, labels: {app.kubernetes.io/part-of: trace}}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: trace-chaos}
 subjects: [{kind: ServiceAccount, name: trace-chaos, namespace: trace-system}]

@@ -15,7 +15,7 @@ data:
       file_storage: {directory: /var/lib/otelcol/storage/live, create_directory: true}
     receivers:
       filelog:
-        include: [/var/log/pods/default_*/*/*.log]
+        include: [/var/log/pods/online-boutique_*/*/*.log]
         start_at: end
         include_file_path: true
         storage: file_storage

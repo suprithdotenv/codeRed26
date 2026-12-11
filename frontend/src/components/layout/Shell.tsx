@@ -15,8 +15,8 @@ export function Logo({ className }: { className?: string }) {
   );
 }
 
-/** The investigation workspace has its own dark, Gemini-inspired theme; everything else keeps the light teal one. */
-const isGemini = (path: string) => path === "/investigations" || path.startsWith("/investigations/");
+/** The investigation workspace and the Live Telemetry explorer use the dark theme; everything else keeps the light teal one. */
+const isGemini = (path: string) => ["/investigations", "/telemetry"].some((p) => path === p || path.startsWith(p + "/"));
 
 /** The application frame: the left sidebar is the only navigation (there is no top bar). Below lg the same sidebar opens
  *  as a drawer from a small floating menu button. Search is a palette on Ctrl+K or "/". */

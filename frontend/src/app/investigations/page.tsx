@@ -149,7 +149,7 @@ function Conversation({ id, inv, invError, prompts, maxRounds, starting, startEr
               : status === "unavailable" ? <ErrorTurn message={lastError} onRetry={onRetry} retrying={starting} />
               : status === "completed" ? <InvestigationAnswer inv={inv} inc={d} index={index} remediations={rem.data ?? []} incident={id} />
               : !inv.ai.available ? <NoticeTurn>The AI model is not configured on the TRACE backend, so this incident cannot be investigated here. Its evidence is still available on the Evidence page.</NoticeTurn>
-              : <NoticeTurn>This incident has not been investigated yet. Ask a question below, or pick a suggestion on a new investigation, and TRACE will gather metrics, logs, traces and cluster events and ask Gemini for evidence-backed causes.</NoticeTurn>}
+              : <NoticeTurn>This incident has not been investigated yet. Ask a question below, or pick a suggestion on a new investigation, and TRACE will gather metrics, logs, traces and cluster events and ask Gemini for evidence-backed causes. To choose exactly which telemetry sources are sent to Gemini, open the incident and use its Investigation tab; asking here sends all four.</NoticeTurn>}
           </>
         )}
         <div ref={end} />

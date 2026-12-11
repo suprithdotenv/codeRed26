@@ -149,26 +149,79 @@ def topology_edges(s: Settings = Depends(get_settings), topo: Topology = Depends
 
 
 # ------------------------------------------------------------------ investigation
-def _run_investigation(incident_id: str):
+def _run_investigation(incident_id: str, sources: set[str] | None = None):
     db = SessionLocal()
     try:
         inc = db.get(Incident, incident_id)
-        inv_svc.investigate(db, get_settings(), inc, get_topology())
+        inv_svc.investigate(db, get_settings(), inc, get_topology(), sources=sources, step=True)
     finally:
         db.close()
 
 
+class InvestigateBody(BaseModel):
+    """Which telemetry systems the engineer chose to send to Gemini. Omit the body for every source (the original behaviour)."""
+    sources: list[str] | None = Field(default=None, max_length=4)
+
+
 @router.post("/incidents/{incident_id}/investigate", status_code=202)
-def start_investigation(incident_id: str, bg: BackgroundTasks, db: Session = Depends(get_db)):
+def start_investigation(incident_id: str, bg: BackgroundTasks, body: InvestigateBody | None = None, db: Session = Depends(get_db)):
     inc = _inc(db, incident_id)
+    chosen: set[str] | None = None
+    if body is not None and body.sources is not None:
+        bad = [x for x in body.sources if x not in inv_svc.ALLOWED_SOURCES]
+        if bad or not body.sources:
+            raise HTTPException(422, "sources must be a non-empty list of: " + ", ".join(sorted(inv_svc.ALLOWED_SOURCES)) + (f" (unknown: {', '.join(bad)})" if bad else ""))
+        chosen = set(body.sources)
+        have = {r for (r,) in db.execute(select(EvidenceRecord.source).where(EvidenceRecord.incident_id == incident_id).distinct())}
+        if not (chosen & have):
+            raise HTTPException(409, "No evidence is stored for the selected sources, so there is nothing real to send. Collect evidence first, or choose a source that has records.")
     if inv_svc.has_blocking_round(db, incident_id):
         raise HTTPException(409, "an investigation already exists for this incident")
     if inc.status == "investigating":
         raise HTTPException(409, "investigation already running")
     inc.status = "investigating"
     db.commit()
-    bg.add_task(_run_investigation, incident_id)
-    return {"incident_id": incident_id, "status": "started"}
+    bg.add_task(_run_investigation, incident_id, chosen)
+    return {"incident_id": incident_id, "status": "started", "sources": sorted(chosen) if chosen else "all"}
+
+
+def _run_follow_up(incident_id: str):
+    db = SessionLocal()
+    try:
+        inc = db.get(Incident, incident_id)
+        try:
+            inv_svc.continue_investigation(db, get_settings(), inc, get_topology())
+        except inv_svc.FollowUpError:
+            pass
+        except Exception:                      # never leave the incident stuck in "investigating"
+            inc = db.get(Incident, incident_id)
+            inc.status = "awaiting_review"
+            db.commit()
+            raise
+    finally:
+        db.close()
+
+
+@router.get("/incidents/{incident_id}/investigation/follow-up")
+def follow_up_view(incident_id: str, db: Session = Depends(get_db), s: Settings = Depends(get_settings)):
+    """What Gemini asked for after its latest round, whether the engineer may fetch it, and how many rounds remain."""
+    _inc(db, incident_id)
+    return {"incident_id": incident_id, **inv_svc.follow_up_state(db, s, incident_id)}
+
+
+@router.post("/incidents/{incident_id}/investigation/follow-up", status_code=202)
+def run_follow_up(incident_id: str, bg: BackgroundTasks, db: Session = Depends(get_db), s: Settings = Depends(get_settings)):
+    """Engineer action: fetch the evidence Gemini asked for and continue. Validated and bounded by the backend (max rounds, allowed sources/services)."""
+    inc = _inc(db, incident_id)
+    if inc.status == "investigating":
+        raise HTTPException(409, "an investigation step is already running")
+    st = inv_svc.follow_up_state(db, s, incident_id)
+    if not st["can_continue"]:
+        raise HTTPException(409, st["blocked_reason"] or "there is nothing to fetch")
+    inc.status = "investigating"
+    db.commit()
+    bg.add_task(_run_follow_up, incident_id)
+    return {"incident_id": incident_id, "status": "started", "next_round": st["rounds_used"] + 1, "max_rounds": st["max_rounds"]}
 
 
 @router.post("/incidents/{incident_id}/evidence/refresh", status_code=200)
@@ -222,6 +275,14 @@ def incident_timeline(incident_id: str, db: Session = Depends(get_db)):
     return {"incident_id": incident_id, "items": items, "timezone": "UTC"}
 
 
+@router.get("/incidents/{incident_id}/lifecycle")
+def incident_lifecycle(incident_id: str, db: Session = Depends(get_db), s: Settings = Depends(get_settings)):
+    """When each stage from fault to verified recovery happened. Recorded or computed from real data; never estimated."""
+    from app.services import lifecycle
+    inc = _inc(db, incident_id)
+    return lifecycle.build(db, s, inc)
+
+
 @router.get("/incidents/{incident_id}/investigation")
 def investigation_view(incident_id: str, db: Session = Depends(get_db), s: Settings = Depends(get_settings)):
     inc = _inc(db, incident_id)
@@ -238,14 +299,15 @@ def investigation_view(incident_id: str, db: Session = Depends(get_db), s: Setti
         status = "completed"
     results = [{"hypothesis_rank": c.hypothesis_rank, "claim_type": c.claim_type, "outcome": c.outcome, "checks": c.checks} for c in claims]
     return {
-        "incident_id": incident_id, "status": status, "ai": {"available": G.available(s)[0], "detail": G.available(s)[1]},
+        "incident_id": incident_id, "status": status, "in_progress": inc.status == "investigating", "ai": {"available": G.available(s)[0], "detail": G.available(s)[1]},
         "hypotheses": last_ok.hypotheses if last_ok else [], "uncertainties": last_ok.uncertainties if last_ok else [],
         "rounds": [{"round": r.round, "status": r.status, "model": r.model, "duration_ms": r.duration_ms, "context_chars": r.context_chars,
                     "input_tokens": r.input_tokens, "output_tokens": r.output_tokens, "retries": r.retries, "http_statuses": r.http_statuses,
                     "error": r.error, "evidence_requests": r.evidence_requests, "reasoning_status": r.reasoning_status,
+                    "sources": r.sources, "evidence_sent": r.evidence_sent,
                     "hypotheses": r.hypotheses, "started_at": r.started_at} for r in rounds],
         "claims": [{"id": c.id, "hypothesis_rank": c.hypothesis_rank, "type": c.claim_type, "text": c.text, "evidence_ids": c.evidence_ids,
-                    "outcome": c.outcome, "checks": c.checks} for c in claims],
+                    "outcome": c.outcome, "checks": c.checks, "round": c.round} for c in claims],
         "verification_summary": V.support_rate([{"claim_type": x["claim_type"], "outcome": x["outcome"], "checks": x["checks"]} for x in results]) if results else None,
         "usage": {"input_tokens": in_tok, "output_tokens": out_tok, "cost_usd": G.cost_usd(s, in_tok, out_tok) if rounds else None,
                   "cost_note": None if G.cost_usd(s, in_tok, out_tok) is not None else "cost not computed: TRACE_GEMINI_PRICE_* not configured or no tokens used"},
@@ -312,7 +374,7 @@ def propose_manual(incident_id: str, body: RemediationIn, db: Session = Depends(
 
 
 class RemediationDecision(BaseModel):
-    decision: Literal["approve", "block"]
+    decision: Literal["approve", "reject", "block", "defer", "more_evidence"]
     note: str | None = Field(default=None, max_length=1000)
     actor: str = Field(default="engineer", max_length=80)
 
@@ -330,7 +392,10 @@ def remediation_decision(incident_id: str, rid: int, body: RemediationDecision, 
             raise HTTPException(422, "a remediation that failed the safety gate cannot be approved")
         if inc.engineer_decision not in ("confirm", "correct"):
             raise HTTPException(409, "review the diagnosis first: confirm or correct it before approving a fix")
-    r.status = "approved" if body.decision == "approve" else "blocked"
+    if body.decision in ("reject", "block") and not (body.note or "").strip() and body.decision == "reject":
+        pass                                  # a reason is encouraged in the UI, not required by the API
+    # approve / reject / block close the recommendation; defer and more_evidence only RECORD the engineer's choice and leave it open
+    r.status = {"approve": "approved", "reject": "rejected", "block": "blocked"}.get(body.decision, r.status)
     db.add(EngineerDecision(incident_id=incident_id, kind="remediation", decision=body.decision, note=redact(body.note or "") or None, actor=body.actor))
     if body.decision == "approve":
         inc.recovery_status = "monitoring"

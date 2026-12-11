@@ -2,7 +2,8 @@ import { AlertTriangle, Info, Inbox, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import type { IncidentStatus, ServiceHealth, Severity, SourceState } from "@/lib/types";
+import { ACTIVITY_HINT, ACTIVITY_WORD } from "@/lib/incident";
+import type { IncidentActivity, IncidentStatus, ServiceHealth, Severity, SourceState } from "@/lib/types";
 
 export type Tone = "ok" | "warn" | "crit" | "accent" | "ai" | "neutral";
 
@@ -54,6 +55,11 @@ const STATUS: Record<IncidentStatus, { tone: Tone; label: string }> = {
 };
 export const IncidentState = ({ status }: { status: IncidentStatus }) => <Status tone={STATUS[status].tone}>{STATUS[status].label}</Status>;
 export const statusLabel = (s: IncidentStatus) => STATUS[s].label;
+/** Live / Quiet marker for an open incident (nothing for a closed one: its status already says so). */
+export function ActivityTag({ activity, className }: { activity: IncidentActivity; className?: string }) {
+  if (activity === "closed") return null;
+  return <Tag tone={activity === "live" ? "crit" : "neutral"} className={className}><span title={ACTIVITY_HINT[activity]}>{ACTIVITY_WORD[activity]}</span></Tag>;
+}
 
 /* ------------------------------------------------------------------ structure */
 export function PageHead({ title, lede, meta, actions, back }: { title: ReactNode; lede?: ReactNode; meta?: ReactNode; actions?: ReactNode; back?: { href: string; label: string } }) {

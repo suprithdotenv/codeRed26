@@ -5,7 +5,6 @@ import { settle } from "./helpers";
 const CATEGORIES: [string, [string, RegExp][]][] = [
   ["Observe", [["Overview", /\/$/],["Services", /\/services$/], ["Monitoring", /\/monitoring$/]]],
   ["Investigate", [["Incidents", /\/incidents$/], ["Investigations", /\/investigations$/], ["Evidence", /\/evidence$/]]],
-  ["Experiment", [["Experiments", /\/admin$/]]],
   ["System", [["System health", /\/system$/], ["Architecture", /\/architecture$/], ["Evaluation", /\/evaluations$/]]],
 ];
 const sidebar = (page: Page) => page.getByRole("complementary", { name: "Sidebar" });
@@ -13,14 +12,14 @@ const width = async (page: Page) => (await sidebar(page).boundingBox())!.width;
 
 test.beforeEach(async ({ viewport }) => { test.skip((viewport?.width ?? 0) < 1024, "desktop sidebar only"); });
 
-test("loads as icons only: four categories and Settings, no labels or pages", async ({ page }) => {
+test("loads as icons only: three categories, the Experiments workspace and Settings, no labels or pages", async ({ page }) => {
   await page.goto("/services");
   await settle(page);
   const sb = sidebar(page);
   await expect(sb).toHaveAttribute("data-state", "icons");
   expect(await width(page)).toBeGreaterThanOrEqual(76);
   expect(await width(page)).toBeLessThanOrEqual(84);
-  for (const name of ["Observe", "Investigate", "Experiment", "System", "Settings"]) await expect(sb.getByRole("button", { name }).or(sb.getByRole("link", { name }))).toBeVisible();
+  for (const name of ["Observe", "Investigate", "System", "Experiments", "Settings"]) await expect(sb.getByRole("button", { name }).or(sb.getByRole("link", { name }))).toBeVisible();
   for (const name of ["Overview", "Services", "Monitoring", "Incidents", "Evidence"]) await expect(sb.getByRole("link", { name, exact: true })).toHaveCount(0);
   await expect(sb.getByText("TRACE")).toHaveCount(0);
   // tooltips name the icons
@@ -82,6 +81,10 @@ test("every page link navigates, is highlighted, and keeps its category open", a
       expect(await sb.locator('[aria-current="page"]').count()).toBe(1);
     }
   }
+  // Experiments is its own workspace, not one of the investigation categories
+  await sb.getByRole("link", { name: "Experiments", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(sb.getByRole("link", { name: "Experiments", exact: true })).toHaveAttribute("aria-current", "page");
   await sb.getByRole("link", { name: "Settings" }).click();
   await expect(page).toHaveURL(/\/settings$/);
   await expect(sb.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");

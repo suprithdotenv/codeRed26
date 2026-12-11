@@ -2,7 +2,7 @@
 # Read-only diagnostics for the telemetry pipeline (Member 2). Changes nothing: only `kubectl get/describe/logs/auth can-i`.
 # Usage: infra/observability/diagnose-telemetry.sh [app-namespace] > telemetry-diagnose.txt 2>&1
 set -uo pipefail
-APP_NS="${1:-default}"
+APP_NS="${1:-online-boutique}"
 OBS=observability
 q() { python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$1"; }
 section() { printf '\n==================== %s ====================\n' "$*"; }

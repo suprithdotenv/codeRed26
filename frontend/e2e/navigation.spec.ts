@@ -55,7 +55,7 @@ test("the Overview dependency map shows an icon beside every service", async ({ 
   test.skip((viewport?.width ?? 0) < 640, "the full map is shown on wider screens");
   await page.goto("/");
   await settle(page);
-  const nodes = page.locator(".react-flow__node");
+  const nodes = page.getByTestId("dep-node");
   await expect(nodes.first()).toBeVisible();
   const n = await nodes.count();
   expect(await nodes.locator("svg").count()).toBeGreaterThanOrEqual(n);

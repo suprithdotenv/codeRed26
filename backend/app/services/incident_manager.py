@@ -113,8 +113,11 @@ def ingest_event(db: Session, topo: Topology, ev: AnomalyEvent) -> EventResult:
         dup = next((a for a in target.alerts if a.fingerprint == fp), None)
         if dup is not None:
             dup.duplicate_count += 1
+            if ev.prometheus_alert and not dup.prom_alert:   # the same alert, now also confirmed by a Prometheus rule: keep that fact
+                dup.prom_alert, dup.prom_active_at = ev.prometheus_alert, ev.prometheus_active_at
             dup.current_value = ev.current_value if ev.current_value is not None else dup.current_value
             target.last_updated_at = now
+            target.last_alert_at = now
             reopen_if_monitored_automatically(db, target)
             db.commit()
             return EventResult(incident_id=target.id, action="deduplicated",
@@ -132,7 +135,7 @@ def ingest_event(db: Session, topo: Topology, ev: AnomalyEvent) -> EventResult:
         inc = Incident(id=_next_id(db), title="", service=ev.service, environment=env,
                        severity=ev.severity.value, status=IncidentStatus.OPEN.value,
                        source="manual" if ev.trigger.value == "manual" else "detector",
-                       related_services=[], first_detected_at=ev.detected_at, last_updated_at=now)
+                       related_services=[], first_detected_at=ev.detected_at, last_updated_at=now, last_alert_at=now, created_at=now)
         db.add(inc)
 
     alert = Alert(incident=inc, service=ev.service, environment=env, metric=ev.metric,
@@ -141,7 +144,7 @@ def ingest_event(db: Session, topo: Topology, ev: AnomalyEvent) -> EventResult:
                   ewma_confirmed=None if ev.ewma_confirmed is None else int(ev.ewma_confirmed),
                   consecutive_checks=ev.consecutive_checks, severity=ev.severity.value,
                   description=ev.description, window_seconds=ev.window_seconds,
-                  detected_at=ev.detected_at, fingerprint=fp)
+                  detected_at=ev.detected_at, fingerprint=fp, prom_alert=ev.prometheus_alert, prom_active_at=ev.prometheus_active_at)
     db.add(alert)
     db.flush()
 
@@ -153,6 +156,7 @@ def ingest_event(db: Session, topo: Topology, ev: AnomalyEvent) -> EventResult:
     inc.severity = max((Severity(a.severity) for a in alerts), key=_SEV_ORDER.index).value
     inc.first_detected_at = min(a.detected_at for a in alerts)
     inc.last_updated_at = now
+    inc.last_alert_at = now
     inc.title = f"{topo.services[origin].label} service failure"
     reopen_if_monitored_automatically(db, inc)
     db.commit()

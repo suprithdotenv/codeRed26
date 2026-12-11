@@ -36,3 +36,7 @@ npm-debug.log*
 # not redistributed: organizer-supplied specification and tooling notes
 docs/TRACE_PROJECT_DETAILS.pdf
 frontend/AGENTS.md
+
+# bare "env" file used for local keys (no dot)
+/env
+env

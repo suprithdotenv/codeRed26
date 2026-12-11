@@ -8,6 +8,7 @@ os.environ["TRACE_DATABASE_URL"] = f"sqlite:///{_tmp}/t.db"
 for name in ("PROMETHEUS", "LOKI", "JAEGER", "KUBERNETES"):
     os.environ[f"TRACE_{name}_URL"] = "http://127.0.0.1:1"  # guaranteed unreachable
 os.environ["TRACE_KUBERNETES_ENABLED"] = "true"
+os.environ["TRACE_KUBERNETES_NAMESPACE"] = "default"  # fixtures model the default namespace; a developer .env must not change that
 os.environ["TRACE_GEMINI_API_KEY"] = ""
 os.environ["TRACE_GEMINI_MODEL"] = ""
 os.environ["TRACE_CHAOS_ENABLED"] = "true"

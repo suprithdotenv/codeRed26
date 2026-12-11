@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { FlaskConical, Loader2, Radar, ShieldAlert, ShieldCheck, Undo2 } from "lucide-react";
+import { Cpu, FlaskConical, Loader2, MemoryStick, Power, Radar, ShieldAlert, ShieldCheck, Timer, Undo2, Wrench, type LucideIcon } from "lucide-react";
 import { Modal } from "@/components/ui/overlay";
 import { Card, DistributionBar, Empty, Notice, PageHead, Problem, Section, Sheet, Skeleton, StatTile, Status, Tabs, Tag, type Tone } from "@/components/ui/primitives";
 import { C } from "@/lib/palette";
@@ -157,22 +157,30 @@ function LiveRun({ exp }: { exp: Experiment }) {
 }
 
 /* ------------------------------------------------------------------ configure */
+const SCEN_ICON: Record<string, LucideIcon> = { cpu_stress: Cpu, memory_stress: MemoryStick, network_latency: Timer, pod_failure: Power, config_failure: Wrench };
+const FALLBACK_ICON = FlaskConical;
+const DURATIONS = [60, 120, 180, 300, 600];
+
 function Configure({ scenarios, loading, error, enabled, services }: { scenarios?: ScenarioDef[]; loading: boolean; error: unknown; enabled: boolean; services?: ClusterService[] }) {
   const [sid, setSid] = useState("cpu_stress");
   const sc = scenarios?.find((s) => s.id === sid);
   if (error) return <Problem error={error} />;
   if (loading || !scenarios) return <Skeleton className="h-80" />;
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
+    <div className="space-y-6">
       <div>
         <h2 className="t-h2 mb-3">1. Choose a fault</h2>
-        <div role="radiogroup" aria-label="Fault scenario" className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
-          {scenarios.map((s) => (
-            <button key={s.id} role="radio" aria-checked={s.id === sid} onClick={() => setSid(s.id)}
-              className={cn("card block w-full px-4 py-3 text-left transition-shadow hover:shadow-lift", s.id === sid && "border-aqua ring-2 ring-aqua/30")}>
-              <span className="flex items-center gap-2 text-[14.5px] font-semibold"><span className={cn("size-2.5 rounded-full", s.id === sid ? "bg-accent" : "bg-line-strong")} />{s.label}</span>
-              <span className="mt-0.5 block pl-4 text-[13px] text-muted">{s.summary}</span>
-            </button>))}
+        <div role="radiogroup" aria-label="Fault scenario" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="scenario-cards">
+          {scenarios.map((s) => { const Icon = SCEN_ICON[s.id] ?? FALLBACK_ICON; const on = s.id === sid; return (
+            <button key={s.id} role="radio" aria-checked={on} onClick={() => setSid(s.id)} data-testid="scenario-card" data-scenario={s.id}
+              className={cn("card flex flex-col gap-2 p-4 text-left transition-shadow hover:shadow-lift", on && "border-aqua ring-2 ring-aqua/30")}>
+              <span className="flex items-center gap-3"><span className={cn("grid size-10 place-items-center rounded-xl", on ? "bg-accent text-white" : "bg-accent-soft text-accent")}><Icon className="size-5" /></span>
+                <span className="text-[15px] font-semibold">{s.label}</span>
+                <span className="ml-auto text-[12px] font-medium text-ok">{enabled ? "Ready" : "Disabled"}</span></span>
+              <span className="text-[13px] text-muted">{s.summary}</span>
+              <span className="text-[12.5px]"><b className="font-semibold text-warn">Expected effect:</b> <span className="text-muted">{s.risk}</span></span>
+              <span className="text-[12.5px]"><b className="font-semibold text-ok">Safety:</b> <span className="text-muted">{s.rollback}</span></span>
+            </button>); })}
         </div>
       </div>
       {sc && <ScenarioForm key={sc.id} sc={sc} enabled={enabled} services={services} />}
@@ -196,31 +204,59 @@ function ScenarioForm({ sc, enabled, services }: { sc: ScenarioDef; enabled: boo
     || sc.params.some((p) => p.type === "int" && (typeof ints[p.name] !== "number" || ints[p.name] < (p.min ?? 0) || ints[p.name] > (p.max ?? 0)));
   const blocked = !enabled || svcState !== "healthy";
   const why = !enabled ? "Fault injection is turned off on the backend." : svcState !== "healthy" ? `${target} is ${svcState ?? "not reporting"}. Faults are only injected into healthy services.` : invalid ? "One of the values is outside its allowed range." : null;
+  const presets = DURATIONS.filter((d) => d >= sc.min_duration_s && d <= sc.max_duration_s);
+  const chip = (on: boolean) => cn("rounded-xl border px-3 py-2 text-left text-[13.5px] transition-colors hover:bg-tint", on ? "border-accent bg-accent-soft font-semibold text-accent" : "border-line");
 
   return (
-    <div>
+    <div data-testid="scenario-config">
       <h2 className="t-h2 mb-3">2. Set it up</h2>
       <Sheet className="p-5 sm:p-6">
-        <div className="grid gap-5 sm:grid-cols-2">
-          <label className="block"><span className="field-label">Target service</span>
-            <select aria-label="Target service" className="input" value={target} onChange={(e) => setTarget(e.target.value)}>{sc.targets.map((t) => <option key={t}>{t}</option>)}</select>
-            {sc.id === "config_failure" && sc.config_faults?.[target] && <span className="t-meta mt-1 block">Breaks <span className="id">{sc.config_faults[target]}</span>, restored afterwards</span>}</label>
-          <label className="block"><span className="field-label">How long (seconds, {sc.min_duration_s} to {sc.max_duration_s})</span>
-            <input aria-label="Duration in seconds" type="number" className="input" value={dur} min={sc.min_duration_s} max={sc.max_duration_s} onChange={(e) => setDur(Number(e.target.value))} /></label>
+        <div className="space-y-6">
+          <div>
+            <span className="field-label">Target service</span>
+            <div role="radiogroup" aria-label="Target service" className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" data-testid="target-cards">
+              {sc.targets.map((t) => { const st = services?.find((x) => x.service === t)?.state; return (
+                <button key={t} type="button" role="radio" aria-checked={t === target} onClick={() => setTarget(t)} data-testid="target-card" data-target={t} className={chip(t === target)}>
+                  <span className="block truncate">{t}</span>
+                  <span className={cn("mt-0.5 flex items-center gap-1.5 text-[11.5px] font-medium", st === "healthy" ? "text-ok" : st ? "text-warn" : "text-dim")}><span className={cn("size-2 rounded-full", st === "healthy" ? "bg-[#22b573]" : st ? "bg-[#f59e0b]" : "bg-line-strong")} />{st ?? "unknown"}</span>
+                </button>); })}
+            </div>
+            {sc.id === "config_failure" && sc.config_faults?.[target] && <span className="t-meta mt-2 block">Breaks <span className="id">{sc.config_faults[target]}</span>, restored afterwards</span>}
+          </div>
+
+          <div>
+            <label className="field-label" htmlFor="dur">How long: <b className="num font-semibold text-fg">{fmtDur(dur)}</b> <span className="font-normal text-dim">({sc.min_duration_s} to {sc.max_duration_s} s)</span></label>
+            <div className="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label="Duration presets">
+              {presets.map((d) => <button key={d} type="button" aria-pressed={dur === d} onClick={() => setDur(d)} className={chip(dur === d)} data-testid="duration-preset">{fmtDur(d)}</button>)}
+            </div>
+            <input id="dur" aria-label="Duration in seconds" type="range" className="mt-3 w-full accent-[var(--color-accent)]" value={dur} min={sc.min_duration_s} max={sc.max_duration_s} step={5} onChange={(e) => setDur(Number(e.target.value))} />
+          </div>
+
           {sc.params.map((p) => p.type === "int" ? (
-            <label key={p.name} className="block"><span className="field-label">{p.label} ({p.min} to {p.max})</span>
-              <input aria-label={p.label} type="number" className="input" value={ints[p.name] ?? ""} min={p.min} max={p.max} onChange={(e) => setInts({ ...ints, [p.name]: Number(e.target.value) })} /></label>
+            <div key={p.name}>
+              <label className="field-label" htmlFor={`p-${p.name}`}>{p.label}: <b className="num font-semibold text-fg">{ints[p.name]}</b> <span className="font-normal text-dim">({p.min} to {p.max})</span></label>
+              <input id={`p-${p.name}`} aria-label={p.label} type="range" className="mt-2 w-full accent-[var(--color-accent)]" value={ints[p.name] ?? p.default} min={p.min} max={p.max} step={1} onChange={(e) => setInts({ ...ints, [p.name]: Number(e.target.value) })} />
+            </div>
           ) : (
-            <label key={p.name} className="block"><span className="field-label">{p.label}</span>
-              <select aria-label={p.label} className="input" value={downstream ?? ""} onChange={(e) => setDown(e.target.value)}>{downs.map((t) => <option key={t}>{t}</option>)}</select></label>))}
+            <div key={p.name}>
+              <span className="field-label">{p.label}</span>
+              <div role="radiogroup" aria-label={p.label} className="mt-2 flex flex-wrap gap-2">
+                {downs.map((t) => <button key={t} type="button" role="radio" aria-checked={t === downstream} onClick={() => setDown(t)} className={chip(t === downstream)}>{t}</button>)}
+              </div>
+            </div>))}
         </div>
-        <dl className="mt-6 grid gap-5 border-t border-line pt-5 sm:grid-cols-2">
+
+        <div className="mt-6 rounded-xl bg-tint px-4 py-3 text-[13.5px]" data-testid="config-summary" aria-live="polite">
+          <b className="font-semibold">{sc.label}</b> on <span className="id">{target}</span> for <b className="num font-semibold">{fmtDur(dur)}</b>
+          {Object.entries(vals).map(([k, v]) => <span key={k}>, {k.replace(/_/g, " ")} <span className="id">{String(v)}</span></span>)}. It rolls back automatically afterwards, and recovery is then verified from live telemetry.
+        </div>
+        <dl className="mt-5 grid gap-5 border-t border-line pt-5 sm:grid-cols-2">
           <div><dt className="text-[13px] font-medium text-warn">What it will do</dt><dd className="mt-1 text-[14px] text-muted">{sc.risk}</dd></div>
           <div><dt className="text-[13px] font-medium text-ok">How it is undone</dt><dd className="mt-1 text-[14px] text-muted">{sc.rollback}</dd></div>
         </dl>
         <div className="mt-6 flex flex-wrap items-center gap-4">
           <button onClick={() => setConfirming(true)} disabled={blocked || invalid} className="btn btn-danger-quiet">Review and inject</button>
-          <span className="text-[13.5px] text-muted">{why ?? `It rolls back automatically after ${fmtDur(dur)}.`}</span>
+          <span className="text-[13.5px] text-muted">{why ?? `Nothing is changed until you confirm. Stop and roll back are available while it runs.`}</span>
         </div>
       </Sheet>
       {confirming && <ConfirmDialog sc={sc} target={target} dur={dur} vals={vals} onClose={() => setConfirming(false)} />}

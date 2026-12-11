@@ -65,6 +65,20 @@ def test_old_incident_refreshes_its_own_alert_but_absorbs_nothing_new(client):
     assert other["action"] == "created" and other["incident_id"] != old["incident_id"]
 
 
+def _no_alert_since(iid, when):
+    """The incident has had no alert since `when` (neither an update nor an alert after it)."""
+    from app.db.models import Incident
+    from app.db.session import SessionLocal
+    db = SessionLocal()
+    try:
+        inc = db.get(Incident, iid)
+        inc.last_updated_at = when
+        inc.last_alert_at = when
+        db.commit()
+    finally:
+        db.close()
+
+
 def _touch(iid, when):
     from app.db.models import Incident
     from app.db.session import SessionLocal
@@ -566,7 +580,7 @@ def test_a_service_with_a_fresh_incident_shows_failing_and_a_quiet_one_does_not(
     finally:
         db.close()
     assert _health(client, "paymentservice")[0] == "failing"
-    _touch(iid, datetime.now(timezone.utc) - timedelta(minutes=20))                     # no alert for 20 minutes
+    _no_alert_since(iid, datetime.now(timezone.utc) - timedelta(minutes=20))             # no alert for 20 minutes
     health, reason, ids = _health(client, "paymentservice")
     assert health == "healthy" and iid in reason and ids == [iid]                       # honest reason; still linked to the incident
     assert _health(client, "checkoutservice")[0] == "healthy"                           # callers are no longer 'degraded' by it either

@@ -1,0 +1,24 @@
+# Read-only identity for demonstrating the cluster in Headlamp. No secrets, no write verbs, no exec.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: headlamp-viewer, namespace: headlamp}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: headlamp-viewer-extra}
+rules:
+  - {apiGroups: [""], resources: [nodes, namespaces, persistentvolumes, events, pods, pods/log, services, endpoints, configmaps, serviceaccounts, resourcequotas, limitranges, persistentvolumeclaims], verbs: [get, list, watch]}
+  - {apiGroups: ["apps"], resources: [deployments, replicasets, statefulsets, daemonsets], verbs: [get, list, watch]}
+  - {apiGroups: ["batch"], resources: [jobs, cronjobs], verbs: [get, list, watch]}
+  - {apiGroups: ["networking.k8s.io"], resources: [ingresses, networkpolicies, ingressclasses], verbs: [get, list, watch]}
+  - {apiGroups: ["storage.k8s.io"], resources: [storageclasses], verbs: [get, list, watch]}
+  - {apiGroups: ["events.k8s.io"], resources: [events], verbs: [get, list, watch]}
+  - {apiGroups: ["metrics.k8s.io"], resources: [nodes, pods], verbs: [get, list]}
+  - {apiGroups: ["rbac.authorization.k8s.io"], resources: [clusterroles, clusterrolebindings, roles, rolebindings], verbs: [get, list, watch]}
+  - {apiGroups: ["apiextensions.k8s.io"], resources: [customresourcedefinitions], verbs: [get, list, watch]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: headlamp-viewer}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: headlamp-viewer-extra}
+subjects: [{kind: ServiceAccount, name: headlamp-viewer, namespace: headlamp}]

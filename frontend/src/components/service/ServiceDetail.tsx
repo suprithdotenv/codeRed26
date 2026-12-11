@@ -15,6 +15,7 @@ import { EvidenceList } from "@/components/graph/panels";
 import { Delta, MiniArea } from "@/components/graph/widgets";
 import { layerOf, LAYER_INFO } from "@/components/command/serviceMeta";
 import { ServiceIcon } from "@/components/command/ServiceIcon";
+import { LoadGenCard } from "./LoadGenCard";
 
 const METRICS = [
   { key: "Error rate", id: "error_rate", label: "Error rate", digits: 2, color: "#ef4444", good: "down" as const },
@@ -67,7 +68,7 @@ export function ServiceDetail({ id }: { id: string }) {
   const k = cluster.data?.services.find((s) => s.service === id);
   const seen = (a: string, b: string) => (edges.data?.state === "OK" || edges.data?.state === "SAMPLED" ? edges.data.edges.find((e) => e.source === a && e.target === b)?.observed : undefined);
 
-  if (topo.data && !node) return <Problem title="Unknown service">There is no service called “{id}” in the topology. <Link href="/" className="font-semibold text-accent hover:underline">Back to Command Center</Link></Problem>;
+  if (topo.data && !node) return <Problem title="Unknown service">There is no service called “{id}” in the topology. <Link href="/" className="font-semibold text-accent hover:underline">Back to Overview</Link></Problem>;
   const activeInc = mine.find(isActive);
   const healthTone = node?.health === "failing" ? "bg-crit-soft text-crit" : node?.health === "degraded" ? "bg-warn-soft text-warn" : node?.health === "healthy" ? "bg-ok-soft text-ok" : "bg-tint text-muted";
   const group = (src: SourceName[]) => evidence.filter((e) => src.includes(e.source));
@@ -82,7 +83,7 @@ export function ServiceDetail({ id }: { id: string }) {
 
   return (
     <div className="space-y-5">
-      <Link href={back} className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-accent hover:underline"><ArrowLeft className="size-4" />Back to Command Center</Link>
+      <Link href={back} className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-accent hover:underline"><ArrowLeft className="size-4" />Back to Overview</Link>
 
       <header className="card flex flex-wrap items-start justify-between gap-4 p-5 sm:p-6">
         <div className="flex min-w-0 items-start gap-4">
@@ -100,6 +101,8 @@ export function ServiceDetail({ id }: { id: string }) {
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">{node ? METRICS.map((m) => <Tile key={m.label} spec={m} service={id} metrics={svc.data?.metrics} />) : null}</div>
         <p className="mt-2 text-[12.5px] text-dim">Live from Prometheus, compared with this service’s own usual level. A figure shows “Unavailable” when no value could be measured; none are estimated.</p>
       </section>
+
+      {id === "loadgenerator" && <LoadGenCard />}
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card title="Pods" hint="Read from the Kubernetes cluster.">

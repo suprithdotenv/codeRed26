@@ -23,6 +23,9 @@ class AnomalyEvent(BaseModel):
     detected_at: datetime
     window_seconds: int = Field(default=300, ge=30, le=3600)
     description: str | None = Field(default=None, max_length=1000)
+    # Present only for an alert raised by a Prometheus alerting rule: the rule's name and when Prometheus started firing it.
+    prometheus_alert: str | None = Field(default=None, max_length=80)
+    prometheus_active_at: datetime | None = None
 
 
 class AlertOut(BaseModel):
@@ -42,6 +45,8 @@ class AlertOut(BaseModel):
     detected_at: datetime
     duplicate_count: int
     role: str  # "origin" | "downstream_symptom" | "independent"
+    prometheus_alert: str | None = None       # name of the Prometheus alerting rule that raised it, if one did
+    prometheus_active_at: datetime | None = None
 
 
 class IncidentSummary(BaseModel):
@@ -58,6 +63,8 @@ class IncidentSummary(BaseModel):
     last_updated_at: datetime
     engineer_decision: str | None
     recovery_status: str
+    # live | quiet | closed. See services/overview.incident_activity: derived from the same freshness rule as service health.
+    activity: str = "quiet"
 
 
 class IncidentDetail(IncidentSummary):

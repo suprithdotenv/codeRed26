@@ -38,7 +38,7 @@ export interface Overview {
   environment: string;
   application: string;
   services: { total: number; healthy: number; degraded: number; failing: number; unknown: number };
-  incidents: { active: number; critical: number; alerts_today: number };
+  incidents: { active: number; critical: number; alerts_today: number; live: number; quiet: number };
   worker: WorkerStatus;
   sources: SourceStatus[];
   recent_activity: ActivityItem[];
@@ -100,7 +100,11 @@ export interface IncidentSummary {
   last_updated_at: string;
   engineer_decision: string | null;
   recovery_status: string;
+  /** live = open and alerting now; quiet = open, no recent alert, awaiting the engineer; closed = resolved or rejected.
+   *  Computed by the backend with the same rule as service health, so every page agrees. */
+  activity: IncidentActivity;
 }
+export type IncidentActivity = "live" | "quiet" | "closed";
 export interface Alert {
   id: number;
   service: string;
@@ -118,6 +122,8 @@ export interface Alert {
   detected_at: string;
   duplicate_count: number;
   role: "origin" | "downstream_symptom" | "independent";
+  prometheus_alert: string | null;        // the Prometheus alerting rule that raised it, when one did
+  prometheus_active_at: string | null;
 }
 export interface IncidentDetail extends IncidentSummary {
   alerts: Alert[];
@@ -182,19 +188,22 @@ export interface EvidenceBundle {
 export interface TimelineItem { at: string; kind: string; source: string; service: string | null; title: string; content: string; relevance: number; evidence_id: string | null; source_ref: string | null }
 export type ClaimOutcome = "VERIFIED" | "CONTRADICTED" | "NEEDS_MORE_EVIDENCE" | "UNVERIFIABLE";
 export interface Claim {
-  id: number; hypothesis_rank: number; type: "fact" | "causal"; text: string; evidence_ids: string[]; outcome: ClaimOutcome;
+  id: number; round?: number | null; hypothesis_rank: number; type: "fact" | "causal"; text: string; evidence_ids: string[]; outcome: ClaimOutcome;
   checks: Record<string, { pass: boolean | null; detail: string; causal_status?: string; invented?: string[] }>;
 }
 export interface Hypothesis {
   rank: number; cause: string; service: string | null; confidence: string; supporting_evidence: string[]; contradicting_evidence: string[]; reasoning: string; status: string;
+  // Present on investigations run after root cause / symptoms were separated; absent (not invented) on older ones.
+  symptoms?: string[]; affected_services?: string[]; uncertainty?: string;
 }
 export interface RoundView {
   round: number; status: string; model: string | null; duration_ms: number; context_chars: number; input_tokens: number | null; output_tokens: number | null;
   retries: number; http_statuses: number[]; error: string | null; reasoning_status: string | null; started_at: string; hypotheses: Hypothesis[];
-  evidence_requests: { request: Record<string, unknown>; accepted: boolean; reason: string }[];
+  sources: SourceName[] | null; evidence_sent: number | null;   // what the engineer chose to send; null = every source (older rounds)
+  evidence_requests: { request: Record<string, unknown>; accepted: boolean; reason: string; executed?: boolean; evidence_ids?: string[]; records?: number; result?: string; detail?: string }[];
 }
 export interface InvestigationView {
-  incident_id: string; status: "not_started" | "running" | "unavailable" | "completed";
+  incident_id: string; in_progress?: boolean; status: "not_started" | "running" | "unavailable" | "completed";
   ai: { available: boolean; detail: string }; hypotheses: Hypothesis[]; uncertainties: string[]; rounds: RoundView[]; claims: Claim[];
   verification_summary: { fact_claims: number; verified: number; contradicted: number; needs_more_evidence: number; unverifiable: number; invented_references: number; support_rate: number | null } | null;
   usage: { input_tokens: number; output_tokens: number; cost_usd: number | null; cost_note: string | null };
@@ -202,7 +211,7 @@ export interface InvestigationView {
 export interface Remediation {
   id: number; action: string; rationale: string; supporting_evidence: string[]; risks: string[]; expected_outcome: string; command: string | null;
   dry_run: { mode?: string; would?: string; current?: Record<string, unknown>; error?: string; checks?: { check: string; pass: boolean; detail: string }[] };
-  safety_verdict: "allowed" | "blocked" | "pending"; safety_reasons: string[]; status: "proposed" | "approved" | "blocked"; source: string; created_at: string;
+  safety_verdict: "allowed" | "blocked" | "pending"; safety_reasons: string[]; status: "proposed" | "approved" | "blocked" | "rejected"; source: string; created_at: string;
 }
 export interface Decision { id: number; kind: string; decision: string; note: string | null; corrected_cause: string | null; actor: string; created_at: string }
 export interface RecoverySignal { service: string; metric: string; label: string; unit: string; state: "healthy" | "unhealthy" | "unverifiable"; detail: string; current: number | null; normal_low?: number; normal_high?: number; baseline_median?: number }
@@ -256,3 +265,101 @@ export interface WorkloadsReport {
   nodes: { name: string; ready: boolean; kubelet_version: string | null }[]; deployments: DeploymentState[]; pods: PodState[]; warning_events: EventSummary[];
 }
 export interface ApiHealth { status: string; time: string }
+
+// ---- Live Telemetry Explorer (GET /api/v1/explorer/*). Every value is from Prometheus, Loki or Jaeger; null means "no sample", never 0.
+export type ExplorerState = "ok" | "empty" | "error" | "degraded";
+export interface ExplorerSource {
+  source: "prometheus" | "loki" | "jaeger"; label: string; tool: string; state: ExplorerState; detail: string | null;
+  services: string[]; latest: string | null; count: number | null; count_label: string; count_capped?: boolean;
+}
+export interface ExplorerCoverage { service: string; metrics: boolean; logs: boolean; traces: boolean; traces_expected: boolean; traces_note: string | null; logs_note: string | null }
+export interface ExplorerSummary {
+  as_of: string; namespace: string; window_minutes: number; services_total: number;
+  retention: { prometheus: string; loki: string; jaeger: string };
+  metrics: ExplorerSource; logs: ExplorerSource; traces: ExplorerSource;
+  coverage: ExplorerCoverage[]; services_with_all_three: number; services_with_any: number; traced_unexpectedly_missing: string[]; latest: string | null;
+}
+export type PanelState = "ok" | "empty" | "error" | "not_instrumented";
+export interface MetricPanel {
+  id: string; label: string; question: string; unit: string; source: string; promql: string; state: PanelState; detail: string;
+  points: [number, number][]; current: number | null; current_at: string | null; min: number | null; max: number | null;
+}
+export interface MetricPanels { service: string; window_minutes: number; clamped: boolean; retention: string; step_s: number; start: string; end: string; panels: MetricPanel[] }
+export interface MetricCompareRow { service: string; value: number | null; state: "ok" | "not_instrumented" | "no_data"; detail: string | null }
+export interface MetricCompare { metric: string; label: string; unit: string; question?: string; source?: string; state: "ok" | "empty" | "error"; detail: string | null; promql: string; as_of: string; rows: MetricCompareRow[] }
+export type LogLevel = "error" | "warn" | "info" | "debug";
+export interface LogRecord {
+  id: string; ts_ns: string; ts: string; service: string | null; namespace: string | null; pod: string | null; container: string | null;
+  level: LogLevel | null; level_raw: string | null; message: string; raw: string; labels: Record<string, string>;
+}
+export interface LogStats { levels: Record<string, number>; services: Record<string, number>; total: number | null; histogram: ({ t: string; unknown: number } & Record<LogLevel, number>)[]; step_s: number; state: "ok" | "error"; detail: string | null }
+export interface LogsResponse {
+  state: "ok" | "empty" | "error"; detail: string | null; query: string; start: string; end: string; limit: number; capped: boolean;
+  records: LogRecord[]; stats: LogStats; clamped: boolean; retention: string; service: string | null; level_note: string;
+}
+export interface TraceSummary {
+  trace_id: string; duration_us: number; start_us: number; start: string | null; span_count: number; services: string[]; error_count: number;
+  status: "ok" | "error"; root: { service: string; operation: string } | null; root_count: number; missing_parent_count: number;
+}
+export interface TraceList { state: "ok" | "empty" | "error"; detail: string | null; query: string; service: string; limit: number; searched: number; capped: boolean; traces: TraceSummary[]; clamped: boolean; retention: string; note: string | null; start: string; end: string }
+export interface TraceSpan {
+  span_id: string; parent_id: string | null; missing_parent: boolean; service: string; operation: string; kind: string | null; offset_us: number; duration_us: number;
+  error: boolean; error_reason: string | null; tags: Record<string, unknown>; process_tags: Record<string, unknown>; log_count: number; depth: number;
+}
+export interface TraceDetail extends Omit<TraceSummary, "start"> { edges: { from: string; to: string; calls: number }[]; spans: TraceSpan[] }
+
+
+/* ---------------------------------------------------------------- Evidence selection, lifecycle, load generator */
+export interface EvidenceSourceInfo {
+  source: SourceName; title: string; kind: string;
+  available: boolean | null; availability_detail: string | null;          // a live probe: is the system reachable right now
+  records: number; usable: boolean;
+  state: "not_collected" | "collecting" | "ok" | "empty" | "error" | "sampled" | "partial";
+  status?: "collecting" | "not_collected" | "unavailable" | "query_failed" | "partial" | "sampled" | "records" | "no_matching"; status_text?: string;
+  state_detail: string | null; first_at: string | null; last_at: string | null; window_start: string | null; window_end: string | null;
+  services: string[]; queries: number; queries_failed: number; last_collected_at: string | null;
+}
+export interface EvidenceSources {
+  incident_id: string; sources: EvidenceSourceInfo[]; collecting: boolean; stale: boolean; collected_at: string | null;
+  gemini: { available: boolean; detail: string; model: string | null }; max_prompt_chars: number;
+}
+export interface EvidencePackagePreview {
+  incident_id: string; collected_at: string | null; stale: boolean; package_chars: number; max_prompt_chars: number; records_by_source: Record<string, number>;
+  package: { selected_sources: SourceName[]; not_selected_sources: SourceName[]; omitted_evidence: number; omitted_by_source: Record<string, number>;
+    correlations: { trace_id: string; evidence: string[]; sources: string[]; services: string[] }[];
+    dependencies: { calls: { from: string; to: string; from_in_scope: boolean; to_in_scope: boolean }[]; meaning: string };
+    evidence_gaps: { source: string; state: string; what: string; detail: string }[] };
+}
+export type StageState = "recorded" | "computed" | "not_recorded" | "not_applicable" | "unavailable" | "not_determinable" | "not_found" | "not_started" | "blocked" | "failed";
+export interface LifecycleStage { id: string; label: string; at: string | null; state: StageState; source: string; note: string; since_previous_s: number | null; since_start_s: number | null }
+export interface Lifecycle {
+  incident_id: string; stages: LifecycleStage[]; anchor: "fault_injected" | "first_abnormal" | null;
+  intervals: { scrape_interval_s?: number; evaluation_interval_s?: number; worker_alert_poll_s: number; worker_poll_s: number; rate_window_s: number }; generated_at: string;
+}
+export interface LoadGen {
+  state: "running" | "not_running" | "unavailable"; checked_at: string; note: string; errors: string[];
+  config?: { target: string | null; users: number | null; spawn_rate_per_s: number | null; image: string; replicas: number; source: string };
+  pod?: { name: string; phase: string; ready: boolean; restarts: number; started_at: string | null };
+  locust?: { requests_total: number; failures_total: number; failure_pct: number; avg_ms: number; median_ms: number; max_ms: number; current_rps: number; source: string;
+    endpoints: { method: string; name: string; requests: number; failures: number; avg_ms: number; rps: number }[] } | null;
+  observed_by_prometheus?: { state: "ok" | "empty" | "error"; rps: number | null; source?: string; detail?: string };
+}
+
+/** What a source chip says. A bare 0 is never shown: "no matching records", "unavailable" and "query failed" are different facts. */
+export function sourceChipText(x: EvidenceSourceInfo, short: string): string {
+  if (x.records > 0) return `${short} ${x.records}${x.status === "sampled" ? "+" : ""}`;
+  switch (x.status) {
+    case "unavailable": return `${short}: unavailable`;
+    case "query_failed": return `${short}: query failed`;
+    case "no_matching": return `${short}: no matching records`;
+    case "collecting": return `${short}: collecting…`;
+    case "not_collected": return `${short}: not collected`;
+    default: return `${short} ${x.records}`;
+  }
+}
+
+export interface FollowUp {
+  incident_id: string; rounds_used: number; max_rounds: number; can_continue: boolean; blocked_reason: string | null; after_round: number | null;
+  pending: { service: string; source: SourceName; reason: string; metric?: string | null; contains?: string | null; errors_only?: boolean | null }[];
+  rejected: { request: Record<string, unknown>; reason: string }[];
+}

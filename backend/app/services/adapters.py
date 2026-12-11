@@ -171,45 +171,103 @@ def _logql_filter(contains: str | None) -> str:
     return f'|= "{contains}"'
 
 
+def _norm_line(line: str) -> str:
+    """A line with numbers, hex and long ids blanked, so repeated request lines collapse to one representative."""
+    return re.sub(r"0x[0-9a-fA-F]+|[0-9a-fA-F-]{16,}|\d+", "#", line)[:90]
+
+
+def _loki_get(s: Settings, path: str, params: dict) -> dict:
+    r = _get(s, s.loki_url.rstrip("/") + path, params=params)
+    r.raise_for_status()
+    return r.json()
+
+
+def _loki_failure(service: str, e: Exception) -> str:
+    """Tell an unreachable Loki apart from a query Loki rejected: they mean different things to the engineer."""
+    if isinstance(e, httpx.HTTPStatusError) and e.response.status_code < 500:
+        return f"Loki query failed ({_why(e)}): Loki rejected the query. This is not evidence about {service}."
+    return f"Loki is unavailable ({_why(e)}). This is not evidence about {service}."
+
+
 def fetch_logs(s: Settings, service: str, start: datetime, end: datetime, env: str, contains: str | None = None,
                limit: int = 25) -> SourceOutcome:
+    """Logs for one service in the incident window.
+
+    Priority 1 is lines that look like errors (or lines containing `contains`). Most Online Boutique services log ordinary request lines, and
+    many faults (probe failures, CPU throttling, restarts) leave no error wording in the application log, so an error-only query returns
+    nothing even though Loki holds thousands of lines. When the priority query does not fill the limit, a de-duplicated sample of the
+    window's other lines is added as CONTEXT, each marked as such. Nothing is invented: every record is a stored Loki line."""
     if not _SVC.match(service):
         raise ValueError("invalid service id")
     start, end = _bound(start, end)
     limit = max(1, min(limit, 50))
-    q = f'{{service_name="{service}"}} {_logql_filter(contains)}'
+    base = f'{{service_name="{service}"}}'
+    q = f"{base} {_logql_filter(contains)}"
     label = f"logs: {service}" + (f' contains "{contains}"' if contains else " (error-like lines)")
     out = SourceOutcome("loki", label, SourceState.EMPTY, "", q, start, end)
+    span = {"start": int(start.timestamp() * 1e9), "end": int(end.timestamp() * 1e9), "direction": "backward"}
     try:
-        r = _get(s, s.loki_url.rstrip("/") + "/loki/api/v1/query_range",
-                 params={"query": q, "start": int(start.timestamp() * 1e9), "end": int(end.timestamp() * 1e9),
-                         "limit": limit, "direction": "backward"})
-        r.raise_for_status()
-        body = r.json()
+        body = _loki_get(s, "/loki/api/v1/query_range", {"query": q, "limit": limit, **span})
     except (httpx.HTTPError, ValueError) as e:
-        out.state = SourceState.ERROR
-        out.detail = f"Loki query failed ({_why(e)}). This is not evidence about {service}."
+        out.state, out.detail = SourceState.ERROR, _loki_failure(service, e)
         return out
     rows = []
     for stream in body.get("data", {}).get("result", []):
         for ts, line in stream["values"]:
-            rows.append((int(ts), line, stream["stream"]))
+            rows.append((int(ts), line, stream["stream"], "match"))
     rows.sort(key=lambda x: -x[0])
-    for ts, line, labels in rows[:limit]:
+    rows = rows[:limit]
+    matched = len(rows)
+    context_added = 0
+    total: int | None = None
+    if contains is None:                       # the automatic pass: also learn how many lines exist, and add context if the priority query is thin
+        try:
+            secs = max(1, int((end - start).total_seconds()))
+            cnt = _loki_get(s, "/loki/api/v1/query", {"query": f"sum(count_over_time({base}[{secs}s]))", "time": int(end.timestamp() * 1e9)})
+            res = cnt.get("data", {}).get("result", [])
+            total = int(float(res[0]["value"][1])) if res else 0
+        except (httpx.HTTPError, ValueError, KeyError, IndexError):
+            total = None                       # the count is a nicety; its failure never hides the lines themselves
+        if matched < limit and total != 0:
+            try:
+                ctx = _loki_get(s, "/loki/api/v1/query_range", {"query": base, "limit": 200, **span})
+                have = {_norm_line(r[1]) for r in rows}
+                extra = []
+                for stream in ctx.get("data", {}).get("result", []):
+                    for ts, line in stream["values"]:
+                        extra.append((int(ts), line, stream["stream"], "context"))
+                extra.sort(key=lambda x: -x[0])
+                taken = {r[0] for r in rows}
+                for r in extra:
+                    k = _norm_line(r[1])
+                    if r[0] in taken or k in have:
+                        continue
+                    have.add(k); taken.add(r[0]); rows.append(r); context_added += 1
+                    if len(rows) >= limit:
+                        break
+            except (httpx.HTTPError, ValueError, KeyError):
+                pass                           # context is optional; the error-line result stands on its own
+    for ts, line, labels, kind in sorted(rows, key=lambda x: -x[0]):
         t = datetime.fromtimestamp(ts / 1e9, timezone.utc)
         pod = labels.get("k8s_pod_name", "?")
-        ref = f"{s.loki_url.rstrip('/')}/loki/api/v1/query_range?" + urlencode(
-            {"query": q, "start": ts - 1, "end": ts + 1, "limit": 5})
-        sev = 0.75 if re.search(r"(?i)error|fail|panic|exhaust|oom|killed|crash", line) else 0.55
-        out.records.append(EvidenceDraft("loki", "log", f"{pod}@{ts}", service, t, _clip(s, line), ref, q,
-                                         relevance=sev, meta={"pod": pod, "ts_ns": ts}))
+        ref = f"{s.loki_url.rstrip('/')}/loki/api/v1/query_range?" + urlencode({"query": q if kind == "match" else base, "start": ts - 1, "end": ts + 1, "limit": 5})
+        errorish = bool(re.search(r"(?i)error|fail|panic|exhaust|oom|killed|crash", line))
+        rel = 0.75 if errorish else (0.55 if kind == "match" else 0.3)
+        out.records.append(EvidenceDraft("loki", "log", f"{pod}@{ts}", service, t, _clip(s, line), ref, q if kind == "match" else base,
+                                         relevance=rel, meta={"pod": pod, "ts_ns": ts, "matched": kind, "window_lines": total}))
+    seen = f" Loki holds {total} line(s) for {service} in this window." if total is not None else ""
     if not out.records:
-        out.detail = (f"Query ran; no matching log lines for {service} in the window. This does not mean {service} worked "
-                      "correctly (logs may not be collected, may be filtered, or may contain different wording).")
+        out.detail = (f"Query ran; Loki returned no log lines for {service} in the window.{seen} This does not mean {service} worked "
+                      "correctly (the service may have been silent, or its logs may not be collected).")
+    elif context_added and not matched:
+        out.state, out.detail = SourceState.OK, (f"No error-like lines for {service}, so {context_added} representative ordinary line(s) are included as context, "
+                                                 f"marked as such.{seen} Absence of error text is not proof of health.")
+    elif context_added:
+        out.state, out.detail = SourceState.OK, f"{matched} error-like line(s) plus {context_added} context line(s).{seen}"
     elif len(rows) >= limit:
-        out.state, out.detail = SourceState.SAMPLED, f"{len(out.records)} lines returned; the per-query limit ({limit}) was reached, more may exist"
+        out.state, out.detail = SourceState.SAMPLED, f"{len(out.records)} lines returned; the per-query limit ({limit}) was reached, more may exist.{seen}"
     else:
-        out.state, out.detail = SourceState.OK, f"{len(out.records)} matching lines"
+        out.state, out.detail = SourceState.OK, f"{len(out.records)} matching lines.{seen}"
     return out
 
 

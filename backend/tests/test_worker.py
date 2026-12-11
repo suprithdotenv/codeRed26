@@ -41,11 +41,21 @@ def jitter(level: float, n: int = POINTS) -> list[float]:
     return [level * (1 + 0.03 * ((i * 7) % 5 - 2)) for i in range(n)]
 
 
-def fake_prometheus(monkeypatch, by_metric: dict[str, dict] | None = None, fail: Exception | None = None):
-    """Replace Prometheus. by_metric maps a catalog metric name to its query_range body; other metrics return no data."""
+def fake_prometheus(monkeypatch, by_metric: dict[str, dict] | None = None, fail: Exception | None = None,
+                    rules: list[str] | None = None, alerts: list[dict] | None = None):
+    """Replace Prometheus. by_metric maps a catalog metric name to its query_range body; other metrics return no data.
+    `rules` = names of TRACE alert rules Prometheus has loaded (default: none, so the worker falls back to its own rules);
+    `alerts` = the alert objects /api/v1/alerts returns. `calls` records query_range queries only."""
     calls = []
 
     def get(url, params=None, timeout=None, **_):
+        if fail and ("/api/v1/rules" in url or "/api/v1/alerts" in url):
+            raise fail
+        if "/api/v1/rules" in url:
+            grp = [{"name": "trace-critical", "rules": [{"name": n} for n in rules]}] if rules else []
+            return httpx.Response(200, json={"status": "success", "data": {"groups": grp}}, request=httpx.Request("GET", url))
+        if "/api/v1/alerts" in url:
+            return httpx.Response(200, json={"status": "success", "data": {"alerts": alerts or []}}, request=httpx.Request("GET", url))
         assert "/api/v1/query_range" in url, f"worker made an unexpected GET {url}"
         calls.append(params["query"])
         if fail:

@@ -44,6 +44,13 @@ class Incident(Base):
     related_services: Mapped[list] = mapped_column(JSON, default=list)
     first_detected_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     last_updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    # When an alert was last ingested for this incident (new, joined or re-fired). Unlike last_updated_at this is NOT moved by
+    # engineer decisions, investigations or recovery checks, so it answers "is it alerting now?" (live vs quiet) honestly.
+    last_alert_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    # Lifecycle timestamps (shown on the incident's lifecycle view). NULL on incidents that predate them: never back-filled with a guess.
+    created_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)            # when TRACE stored the incident
+    evidence_started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)   # first evidence collection began
+    evidence_completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True) # ... and finished
     engineer_decision: Mapped[str | None] = mapped_column(String(16), nullable=True)
     recovery_status: Mapped[str] = mapped_column(String(24), default="not_started")
 
@@ -76,6 +83,9 @@ class Alert(Base):
     detected_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
     fingerprint: Mapped[str] = mapped_column(String(160), index=True)
     duplicate_count: Mapped[int] = mapped_column(Integer, default=1)
+    # Set only when Prometheus's own alerting rule raised this alert: the rule's name and when it started firing (alert activeAt).
+    prom_alert: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    prom_active_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
     incident: Mapped[Incident] = relationship(back_populates="alerts")
 
@@ -159,6 +169,8 @@ class InvestigationRound(Base):
     evidence_requests: Mapped[list] = mapped_column(JSON, default=list)  # incl. validation verdict per request
     uncertainties: Mapped[list] = mapped_column(JSON, default=list)
     reasoning_status: Mapped[str | None] = mapped_column(String(24), nullable=True)  # investigating | concluded
+    sources: Mapped[list | None] = mapped_column(JSON, nullable=True)  # telemetry sources the engineer chose to send (NULL = all, the old behaviour)
+    evidence_sent: Mapped[int | None] = mapped_column(Integer, nullable=True)  # evidence records actually inside the prompt
 
 
 class ClaimVerification(Base):
@@ -172,6 +184,7 @@ class ClaimVerification(Base):
     evidence_ids: Mapped[list] = mapped_column(JSON, default=list)
     outcome: Mapped[str] = mapped_column(String(24))  # VERIFIED | CONTRADICTED | NEEDS_MORE_EVIDENCE | UNVERIFIABLE
     checks: Mapped[dict] = mapped_column(JSON, default=dict)  # the five checks, each pass/fail + reason
+    round: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the investigation round whose reply made this claim (NULL = before rounds were tracked)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 

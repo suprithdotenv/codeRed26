@@ -19,7 +19,7 @@ test("Content is not clipped: nothing wider than the viewport on the main areas"
   for (const url of ["/", "/incidents", "/services", "/admin", "/system", "/settings", "/evidence", "/investigations"]) {
     await page.goto(url);
     await settle(page);
-    const wide = await page.evaluate((w) => [...document.querySelectorAll("body *")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > w + 2 && !e.closest("svg, [data-scroll], .overflow-x-auto, .overflow-auto, .overflow-hidden"); }).slice(0, 3).map((e) => e.tagName + "." + String(e.className).slice(0, 60)), viewport!.width);
+    const wide = await page.evaluate((w) => [...document.querySelectorAll("body *")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > w + 2 && !e.closest("svg, [data-scroll], .overflow-x-auto, .overflow-auto, .overflow-hidden, .truncate"); }).slice(0, 3).map((e) => e.tagName + "." + String(e.className).slice(0, 60)), viewport!.width);
     expect(wide, `${url} has elements past the right edge`).toEqual([]);
   }
 });

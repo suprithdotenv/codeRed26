@@ -42,7 +42,7 @@ ALLOWED_TARGETS = [
 ]
 SETTLE_S = 100  # detection summary stays live this long after rollback, then is frozen
 ACTIVE = ("injecting", "running", "rolling_back", "rollback_failed")
-NS = "default"
+NS = get_settings().kubernetes_namespace  # namespace of the monitored app (TRACE_KUBERNETES_NAMESPACE)
 CONTAINER = "server"
 STRATEGIC = "application/strategic-merge-patch+json"
 

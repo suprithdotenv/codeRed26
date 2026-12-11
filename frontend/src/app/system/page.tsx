@@ -1,4 +1,5 @@
 "use client";
+import { SourcesCard } from "@/components/command/feeds";
 import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
@@ -135,6 +136,7 @@ export default function SystemPage() {
           )}
         </Card>
       )}
+      <div className="mt-4 max-w-2xl"><SourcesCard /></div>
     </>
   );
 }

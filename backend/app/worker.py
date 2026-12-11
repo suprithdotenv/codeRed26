@@ -17,6 +17,7 @@ from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.schemas.common import SourceState
 from app.services import detection as det
+from app.services import prom_rules
 from app.services.prom import CATALOG, query_range
 from app.services.topology import get_topology
 
@@ -74,15 +75,40 @@ def to_event(s: Settings, svc: str, sg: det.Signal, now: datetime) -> dict:
     }
 
 
+def forward_prometheus_alerts(s: Settings, client: httpx.Client | None, dry: bool = False) -> dict:
+    """Ask Prometheus which TRACE alert rules are firing and send each to the incident API. This is how a fault Prometheus has
+    detected reaches TRACE. Returns what Prometheus said, so the caller knows whether the Prometheus path is healthy."""
+    now = datetime.now(timezone.utc)
+    answered, firing = prom_rules.firing_alerts(s)
+    topo = get_topology()
+    posted = []
+    for a in firing:
+        ev = prom_rules.to_event(s, a, now, topo.services)
+        if ev is None:
+            continue
+        if dry or client is None:
+            posted.append((ev, None))
+            continue
+        r = client.post(f"{s.trace_api_url}/api/v1/incidents/events", json=ev)
+        posted.append((ev, r.status_code if r.status_code >= 400 else r.json().get("action")))
+    return {"answered": answered, "firing": len(firing), "events": posted}
+
+
 def poll_once(s: Settings, client: httpx.Client | None, dry: bool = False) -> dict:
     now = datetime.now(timezone.utc)
     topo = get_topology()
     data, problems = collect(s, now)
     seen_any = any(data[m] for m in data)
     results = analyse(data, list(topo.services))
+    # A critical rule that Prometheus itself evaluates is reported by Prometheus (forward_prometheus_alerts), not twice.
+    # If Prometheus does not answer or the rules are not loaded, TRACE's own copy of the rule still fires: detection never depends on one path.
+    reachable, loaded, _ = prom_rules.loaded_rules(s)
+    by_prom = {prom_rules.BY_ALERT[n].rule for n in loaded if n in prom_rules.BY_ALERT} if reachable else set()
     posted = []
     for svc, sigs in results.items():
         for sg in sigs:
+            if sg.status == "rule" and sg.rule in by_prom:
+                continue
             ev = to_event(s, svc, sg, now)
             if dry or client is None:
                 posted.append((ev, None))
@@ -112,22 +138,31 @@ def main() -> None:
     for sig in (signal.SIGTERM, signal.SIGINT):   # finish the current poll, then exit; never die mid-request
         signal.signal(sig, lambda *_: stop.set())
     with httpx.Client(timeout=15, headers={"Authorization": f"Bearer {s.api_token}"} if s.api_token else {}) as client:
+        next_full = 0.0
         while not stop.is_set():
             started = time.monotonic()
-            try:
-                res = poll_once(s, client, dry=args.dry)
-                log.info("poll complete", extra={"ctx": {"ok": res["ok"], "events": [(e["service"], e["metric"], a) for e, a in res["events"]],
-                                                         "error": res["error"]}})
-            except Exception as e:  # keep the worker alive; the heartbeat will show the failure
-                log.exception("poll failed")
-                if not args.dry:
-                    try:
-                        client.post(f"{s.trace_api_url}/api/v1/worker/heartbeat", params={"ok": "false", "error": str(e)[:300]})
-                    except httpx.HTTPError:
-                        pass
+            if started >= next_full:       # statistical detection, the rules Prometheus does not evaluate, heartbeat, recovery sweep
+                next_full = started + s.poll_interval_s
+                try:
+                    res = poll_once(s, client, dry=args.dry)
+                    log.info("poll complete", extra={"ctx": {"ok": res["ok"], "events": [(e["service"], e["metric"], a) for e, a in res["events"]],
+                                                             "error": res["error"]}})
+                except Exception as e:  # keep the worker alive; the heartbeat will show the failure
+                    log.exception("poll failed")
+                    if not args.dry:
+                        try:
+                            client.post(f"{s.trace_api_url}/api/v1/worker/heartbeat", params={"ok": "false", "error": str(e)[:300]})
+                        except httpx.HTTPError:
+                            pass
+            try:                            # Prometheus alerts: every few seconds, so a fired alert is not held back by the 30 s poll
+                fa = forward_prometheus_alerts(s, client, dry=args.dry)
+                if fa["events"]:
+                    log.info("prometheus alerts forwarded", extra={"ctx": {"events": [(e["service"], e["prometheus_alert"], a) for e, a in fa["events"]]}})
+            except Exception:  # noqa: BLE001
+                log.exception("prometheus alert forwarding failed")
             if args.once:
                 return
-            stop.wait(max(1.0, s.poll_interval_s - (time.monotonic() - started)))
+            stop.wait(max(1.0, s.alert_poll_interval_s - (time.monotonic() - started)))
     log.info("monitoring worker stopped cleanly")
 
 

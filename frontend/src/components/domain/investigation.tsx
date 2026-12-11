@@ -1,16 +1,17 @@
 "use client";
-import { Activity, Check, Eye, GitBranch, HeartPulse, Loader2, Minus, X } from "lucide-react";
+import { Check, Eye, HeartPulse, Minus, X } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { GeminiSparkle } from "@/components/ui/icons";
 import { Notice, Problem, Skeleton, Tag, TONE, type Tone } from "@/components/ui/primitives";
-import { api, ApiError } from "@/lib/api";
-import { useEvidence, useIncident, useIncidentMutation, useInvestigation, useRecovery } from "@/lib/hooks";
+import { useEvidence, useIncident, useInvestigation, useRecovery } from "@/lib/hooks";
+import { EvidenceSelector } from "./EvidenceSelector";
+import { InvestigationProgress, InvestigationReport } from "./InvestigationReport";
+import { FollowUpPanel } from "./FollowUp";
 import type { Claim, ClaimOutcome, EvidenceItem, Hypothesis, InvestigationView } from "@/lib/types";
 import { cn, fmtNum, fmtTime } from "@/lib/utils";
 import { SOURCE_LABEL } from "./evidence";
 
-const errMsg = (e: unknown) => (e instanceof ApiError ? e.message : e instanceof Error ? e.message : String(e));
 const OUTCOME: Record<ClaimOutcome, { tone: Tone; word: string }> = {
   VERIFIED: { tone: "ok", word: "Verified against the original records" },
   CONTRADICTED: { tone: "crit", word: "Contradicted by the original records" },
@@ -115,21 +116,6 @@ function HypothesisBlock({ h, inv, index, incident }: { h: Hypothesis; inv: Inve
   );
 }
 
-/** What an engineer needs to start or follow an investigation. */
-export function InvestigateControls({ id, inv, hasEvidence }: { id: string; inv?: InvestigationView; hasEvidence: boolean }) {
-  const start = useIncidentMutation(id, () => api.startInvestigation(id));
-  const collect = useIncidentMutation(id, () => api.collectEvidence(id));
-  const started = inv && inv.status !== "not_started";
-  if (started) return null;
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <button onClick={() => start.mutate(undefined)} disabled={start.isPending} className="btn btn-primary">{start.isPending && <Loader2 className="size-4 animate-spin" />}Start investigation</button>
-      {!hasEvidence && <button onClick={() => collect.mutate(undefined)} disabled={collect.isPending} className="btn btn-secondary">{collect.isPending && <Loader2 className="size-4 animate-spin" />}Gather evidence only</button>}
-      {(start.error || collect.error) && <span role="alert" className="text-[13px] text-crit">{errMsg(start.error ?? collect.error)}</span>}
-    </div>
-  );
-}
-
 const AiBadge = ({ children }: { children: ReactNode }) => (
   <span className="inline-flex items-center gap-1 rounded-full bg-ai-soft px-2 py-0.5 text-[11.5px] font-semibold text-ai"><GeminiSparkle className="size-3" strokeWidth={2.2} />{children}</span>
 );
@@ -155,67 +141,23 @@ export function InvestigationWorkspace({ id }: { id: string }) {
   if (inv.error) return <Problem error={inv.error} />;
   if (!d) return <Skeleton className="h-64" />;
   const sum = d.verification_summary;
-  const top = d.hypotheses[0];
-  const citedIds = Array.from(new Set(d.hypotheses.flatMap((h) => [...h.supporting_evidence, ...h.contradicting_evidence])));
-  // Correlated telemetry: the records the model cited, strongest first, as they were recorded.
-  const correlated = citedIds.map((e) => index.get(e)).filter((r): r is EvidenceItem => !!r).sort((a, b) => b.relevance - a.relevance).slice(0, 6);
-  const inc = incident.data;
-  const deps = inc ? Array.from(new Set([inc.service, ...(inc.related_services ?? []), ...(inc.downstream_affected ?? [])].filter(Boolean))) : [];
-  const implicated = new Set(d.hypotheses.map((h) => h.service).filter(Boolean) as string[]);
 
   return (
-    <div className="space-y-5">
-      <InvestigateControls id={id} inv={d} hasEvidence={!!ev.data?.evidence.length} />
-      {d.status === "not_started" && !d.ai.available && <Notice tone="accent">The AI model is not configured, so TRACE gathers and reports the evidence but cannot propose causes. Nothing is simulated.</Notice>}
-      {d.status === "not_started" && d.ai.available && <p className="max-w-xl text-[14px] text-muted">Start an investigation to gather evidence from metrics, logs, traces and cluster events. The model then proposes causes, and TRACE checks every claim against the original records.</p>}
-      {d.status === "running" && <div className="flex items-center gap-2.5 text-[14px] text-muted"><GeminiSparkle className="sparkle-glow size-4 text-ai" />Gathering evidence and asking the model. This page updates by itself.</div>}
+    <div className="space-y-4" data-testid="inv-workspace" data-status={d.status}>
       {d.status === "unavailable" && (
-        <Notice><div className="font-medium text-warn">The AI investigation could not run</div><p className="mt-0.5">{d.rounds[0]?.error ?? d.ai.detail}</p>
-          <p className="mt-1 text-dim">No causes are shown because none were produced. The evidence and the rule-based summary remain available.</p></Notice>
+        <Notice><div className="font-medium text-warn">The AI investigation could not run</div><p className="mt-0.5">{d.rounds[d.rounds.length - 1]?.error ?? d.ai.detail}</p>
+          <p className="mt-1 text-dim">No causes are shown because none were produced. Choose evidence below to try again; the evidence and the rule-based summary stay available.</p></Notice>
       )}
-
-      {inc && (
-        <Section icon={<Activity className="size-[18px] text-evid" />} title="Overview" kind="observed" testId="inv-overview">
-          <p className="text-[14px] leading-relaxed">{inc.basic_summary || inc.title}</p>
-          <p className="t-meta mt-2">{inc.alerts.length} {inc.alerts.length === 1 ? "alert" : "alerts"} grouped · origin {inc.service} · {ev.data?.evidence.length ?? 0} evidence records</p>
-        </Section>
-      )}
+      {(d.status === "not_started" || d.status === "unavailable") && <EvidenceSelector id={id} />}
+      {d.status === "running" && <InvestigationProgress id={id} inv={d} />}
+      {d.status === "completed" && <InvestigationReport id={id} inc={incident.data} inv={d} evidence={ev.data?.evidence ?? []} />}
+      {d.status === "completed" && <FollowUpPanel id={id} inv={d} />}
 
       {d.status === "completed" && (
-        <>
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[13px] text-muted">
-            <span className="inline-flex items-center gap-2"><ObservedBadge />Recorded in your telemetry</span>
-            <span className="inline-flex items-center gap-2"><AiBadge>AI</AiBadge>The model&apos;s interpretation</span>
-            {sum && <span className="ml-auto text-fg"><span className="num font-medium">{sum.verified} of {sum.fact_claims}</span> factual claims verified{sum.invented_references > 0 && <span className="text-crit">, {sum.invented_references} invented {sum.invented_references === 1 ? "reference" : "references"}</span>}</span>}
-          </div>
-          {top && (
-            <Section icon={<GeminiSparkle className="sparkle-glow size-[18px] text-ai" />} title="Root-cause explanation" kind="ai" testId="inv-root-cause">
-              <p className="gemini-text text-[18px] font-semibold leading-snug">{top.cause}</p>
-              <p className="mt-2 text-[14px] leading-relaxed text-fg/90">{top.reasoning}</p>
-              <p className="mt-2"><Confidence c={top.confidence} /></p>
-            </Section>
-          )}
-          <div className="space-y-4">{d.hypotheses.map((h) => <HypothesisBlock key={h.rank} h={h} inv={d} index={index} incident={id} />)}</div>
-          {d.uncertainties.length > 0 && <Section icon={<GeminiSparkle className="size-[18px] text-ai" />} title="What the model is unsure about" kind="ai"><ul className="list-disc space-y-1 pl-5 text-[14px] text-muted">{d.uncertainties.map((u) => <li key={u}>{u}</li>)}</ul></Section>}
-        </>
-      )}
-
-      {(deps.length > 0 || correlated.length > 0) && (
-        <div className="grid gap-4 xl:grid-cols-2">
-          {deps.length > 0 && (
-            <Section icon={<GitBranch className="size-[18px] text-evid" />} title="Dependencies" kind="observed" testId="inv-deps">
-              <ul className="flex flex-wrap gap-2">{deps.map((s) => (
-                <li key={s}><Link href={`/services/${s}?i=${id}`} className={cn("inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[13px] hover:border-aqua", implicated.has(s) ? "border-ai/60 bg-ai-soft text-fg" : "border-line bg-tint text-muted")}>
-                  {s}{s === inc?.service && <span className="text-[11px] text-dim">origin</span>}{implicated.has(s) && <GeminiSparkle className="size-3 text-ai" aria-label="named by a hypothesis" />}</Link></li>))}</ul>
-              <p className="t-meta mt-2">From the incident: origin, related and downstream services. A sparkle marks services a hypothesis names.</p>
-            </Section>
-          )}
-          {correlated.length > 0 && (
-            <Section icon={<Activity className="size-[18px] text-evid" />} title="Correlated telemetry" kind="observed" testId="inv-telemetry">
-              <ul className="space-y-3">{correlated.map((r) => <Quote key={r.evidence_id} id={r.evidence_id} rec={r} incident={id} />)}</ul>
-            </Section>
-          )}
-        </div>
+        <details className="card p-5 text-[13.5px]" data-testid="inv-details">
+          <summary className="cursor-pointer text-[14px] font-semibold text-accent">Verification details: every hypothesis, claim and check</summary>
+          <div className="mt-4 space-y-4">{d.hypotheses.map((h) => <HypothesisBlock key={h.rank} h={h} inv={d} index={index} incident={id} />)}</div>
+        </details>
       )}
 
       {recovery.data && (
@@ -235,6 +177,7 @@ export function InvestigationWorkspace({ id }: { id: string }) {
           <ol className="mt-4 space-y-4">{d.rounds.map((r) => (
             <li key={r.round} className="border-l-2 border-line-strong pl-4">
               <div className="font-medium">Round {r.round} <span className="font-normal text-dim">{r.status}{r.model ? `, ${r.model}` : ""}</span></div>
+              <div className="t-meta" data-testid="round-sources">{r.sources ? <>Evidence sent: {r.sources.join(", ")} ({r.evidence_sent ?? "?"} records)</> : "Evidence sent: all sources"}</div>
               <div className="t-meta num">{r.input_tokens ?? "—"} tokens in, {r.output_tokens ?? "—"} out, {fmtNum(r.context_chars / 1000, 1)}k characters of context{r.retries ? `, ${r.retries} retries` : ""}</div>
               {r.error && <p className="mt-1 text-warn">{r.error}</p>}
               {r.evidence_requests.map((q, i) => (

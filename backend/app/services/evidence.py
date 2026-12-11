@@ -121,13 +121,14 @@ def freshness(db: Session, inc: Incident) -> dict:
 
 
 def collect_initial(db: Session, s: Settings, inc: Incident, topo: Topology, *, force: bool = True, wait: bool = True,
-                    ) -> tuple[Context, list[EvidenceRecord]]:
+                    sources: set[str] | None = None) -> tuple[Context, list[EvidenceRecord]]:
     """Collect evidence for the incident's CURRENT state: the first call gathers the initial set (round 0); later calls are
     incremental. Records already stored (same source + source record) are skipped, and existing evidence IDs never change.
     Every affected service is covered, and the time window reaches the newest alert.
 
     force=False respects evidence_min_interval_s (used by the automatic collector); wait=False raises CollectionBusy instead
-    of waiting for a collection that is already running."""
+    of waiting for a collection that is already running. `sources` limits which systems are queried (None = all four)."""
+    want = lambda name: sources is None or name in sources   # noqa: E731
     lock = _lock_for(inc.id)
     if not lock.acquire(blocking=wait, timeout=90 if wait else -1):
         raise CollectionBusy(f"evidence for {inc.id} is already being collected")
@@ -137,19 +138,26 @@ def collect_initial(db: Session, s: Settings, inc: Incident, topo: Topology, *, 
             return resolve_context(inc, topo), []
         rnd = next_round(db, inc.id)
         ctx = resolve_context(inc, topo)
+        if inc.evidence_started_at is None:        # the lifecycle view reports the FIRST collection
+            inc.evidence_started_at = utcnow()
+            db.commit()
         affected = [x for x in ctx.services if x in set(ctx.alerting) | {ctx.origin}]
-        jobs = [lambda: A.fetch_metrics(s, ctx.services, ctx.start, ctx.end, ctx.environment)]
-        for svc in affected[:MAX_SCOPE_SERVICES]:
+        jobs = [lambda: A.fetch_metrics(s, ctx.services, ctx.start, ctx.end, ctx.environment)] if want("prometheus") else []
+        for svc in affected[:MAX_SCOPE_SERVICES] if want("loki") else []:
             jobs.append(lambda svc=svc: A.fetch_logs(s, svc, ctx.start, ctx.end, ctx.environment))
-        for svc in affected[:5]:
+        for svc in affected[:5] if want("jaeger") else []:
             jobs.append(lambda svc=svc: A.fetch_traces(s, svc, ctx.start, ctx.end, ctx.environment, related=ctx.services))
-        for svc in ctx.services:
+        for svc in ctx.services if want("kubernetes") else []:
             jobs.append(lambda svc=svc: A.fetch_kubernetes(s, svc, ctx.start, ctx.end, ctx.environment))
         with ThreadPoolExecutor(max_workers=6) as ex:
             outcomes = list(ex.map(lambda j: j(), jobs))
         # error-trace pass for the origin: error traces matter more than the latest ones
-        outcomes.append(A.fetch_traces(s, ctx.origin, ctx.start, ctx.end, ctx.environment, related=ctx.services, errors_only=True, limit=5))
+        if want("jaeger"):
+            outcomes.append(A.fetch_traces(s, ctx.origin, ctx.start, ctx.end, ctx.environment, related=ctx.services, errors_only=True, limit=5))
         rows = persist(db, s, inc.id, rnd, ctx.environment, outcomes)
+        if inc.evidence_completed_at is None and sources is None:
+            inc.evidence_completed_at = utcnow()
+            db.commit()
         return ctx, rows
     finally:
         lock.release()

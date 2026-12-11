@@ -4,7 +4,7 @@ or the repository-root .env file. Nothing secret has a default."""
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import AliasChoices, Field, field_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -41,6 +41,9 @@ class Settings(BaseSettings):
 
     # Monitoring worker contract (PDF §5).
     poll_interval_s: int = 30
+    # How often the worker asks Prometheus which of TRACE's alert rules are firing (seconds). Independent of poll_interval_s,
+    # so an alert Prometheus has already fired is not held back until the next 30 s statistical poll.
+    alert_poll_interval_s: int = 5
     worker_stale_after_s: int = 90
 
     # Incident grouping. A new, different alert joins an active incident only if (a) the incident saw activity within the
@@ -98,6 +101,15 @@ class Settings(BaseSettings):
     )
     promql_cpu_cores: str = 'sum(rate(container_cpu_usage_seconds_total{namespace="default",container!=""}[1m]))'
     promql_memory_bytes: str = 'sum(container_memory_working_set_bytes{namespace="default",container!=""})'
+
+    @model_validator(mode="after")
+    def _promql_namespace(self):
+        # The built-in container queries target namespace "default"; follow TRACE_KUBERNETES_NAMESPACE instead.
+        ns = self.kubernetes_namespace
+        if ns != "default":
+            self.promql_cpu_cores = self.promql_cpu_cores.replace('namespace="default"', f'namespace="{ns}"')
+            self.promql_memory_bytes = self.promql_memory_bytes.replace('namespace="default"', f'namespace="{ns}"')
+        return self
 
     @field_validator("api_token", "gemini_api_key", "gemini_model", "gemini_price_in_per_m", "gemini_price_out_per_m", mode="before")
     @classmethod

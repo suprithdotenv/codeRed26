@@ -4,9 +4,9 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useDeferredValue, useMemo, useState } from "react";
 import { ArrowDownUp, ChevronLeft, ChevronRight, Search, ShieldAlert, ShieldCheck, Siren, Timer, X } from "lucide-react";
 import { SubmitAlert } from "@/components/domain/SubmitAlert";
-import { Card, DistributionBar, Empty, IncidentState, PageHead, Problem, Segmented, SeverityStatus, Skeleton, StatTile } from "@/components/ui/primitives";
+import { ActivityTag, Card, DistributionBar, Empty, IncidentState, PageHead, Problem, Segmented, SeverityStatus, Skeleton, StatTile } from "@/components/ui/primitives";
 import { useIncidents, useTopology } from "@/lib/hooks";
-import { bySeverityThenRecent, isActive, nextAction, SEV_BAR } from "@/lib/incident";
+import { bySeverityThenRecent, isActive, isLive, isQuiet, nextAction, SEV_BAR } from "@/lib/incident";
 import { C } from "@/lib/palette";
 import type { IncidentStatus, IncidentSummary, Severity } from "@/lib/types";
 import { ago, cn, fmtTime, span } from "@/lib/utils";
@@ -35,6 +35,7 @@ export default function IncidentsPage() {
   const severity = SEVERITIES.includes(get("severity") as Severity) ? (get("severity") as Severity) : "";
   const status = STATUSES.some((s) => s.id === get("status")) ? (get("status") as IncidentStatus) : "";
   const service = get("service");
+  const activity = (["live", "quiet"].includes(get("activity")) ? get("activity") : "") as "" | "live" | "quiet";
   const sort = (Object.keys(SORTERS).includes(get("sort")) ? get("sort") : "severity") as Sort;
   const page = Math.max(1, Number(get("page")) || 1);
   const [text, setText] = useState(get("q"));
@@ -53,6 +54,7 @@ export default function IncidentsPage() {
   if (severity) params.severity = severity;
   if (status) params.status = status;
   if (service) params.service = service;
+  if (activity) params.activity = activity;
   const { data, error, isLoading } = useIncidents(params);
   const everything = useIncidents();
   const topo = useTopology();
@@ -63,7 +65,7 @@ export default function IncidentsPage() {
   const cur = Math.min(page, pages);
   const shown = items.slice((cur - 1) * PAGE, cur * PAGE);
   const activeAll = all.filter(isActive);
-  const filtered = !!(q || severity || status || service);
+  const filtered = !!(q || severity || status || service || activity);
   const label = (id: string) => topo.data?.nodes.find((n) => n.id === id)?.label ?? id;
 
   return (
@@ -73,7 +75,7 @@ export default function IncidentsPage() {
         actions={<SubmitAlert />} />
 
       <section aria-label="Incident counts" className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile dark icon={ShieldAlert} label="Active incidents" value={everything.data ? activeAll.length : "—"} sub={everything.data ? `${all.length} recorded in total` : " "} loading={everything.isLoading} />
+        <StatTile dark icon={ShieldAlert} label="Open incidents" value={everything.data ? activeAll.length : "—"} sub={everything.data ? `${activeAll.filter(isLive).length} live · ${activeAll.filter(isQuiet).length} quiet · ${all.length} recorded` : " "} loading={everything.isLoading} />
         <StatTile icon={Siren} tone="crit" label="Critical, active" value={everything.data ? activeAll.filter((i) => i.severity === "critical").length : "—"} sub="highest severity" loading={everything.isLoading} />
         <StatTile icon={Timer} tone="accent" label="Verifying recovery" value={everything.data ? all.filter((i) => i.recovery_status === "monitoring").length : "—"} sub="healthy checks in progress" loading={everything.isLoading} />
         <StatTile icon={ShieldCheck} tone="ok" label="Resolved" value={everything.data ? all.filter((i) => i.status === "resolved").length : "—"} sub={everything.data ? `${everything.data.raw_alerts} alerts grouped` : " "} loading={everything.isLoading} />
@@ -95,9 +97,11 @@ export default function IncidentsPage() {
             <option value="">Any severity</option>{SEVERITIES.map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}</select>
           <select aria-label="Status" className="input w-auto" value={status} onChange={(e) => set({ status: e.target.value || null })}>
             <option value="">Any status</option>{STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>
+          <select aria-label="Activity" className="input w-auto" value={activity} onChange={(e) => set({ activity: e.target.value || null })}>
+            <option value="">Live and quiet</option><option value="live">Live: alerting now</option><option value="quiet">Quiet: not alerting</option></select>
           <select aria-label="Origin service" className="input w-auto max-w-[200px]" value={service} onChange={(e) => set({ service: e.target.value || null })}>
             <option value="">Any origin</option>{(topo.data?.nodes ?? []).map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}</select>
-          {filtered && <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setText(""); set({ q: null, severity: null, status: null, service: null }); }}><X className="size-3.5" />Clear filters</button>}
+          {filtered && <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setText(""); set({ q: null, severity: null, status: null, service: null, activity: null }); }}><X className="size-3.5" />Clear filters</button>}
           <label className="flex items-center gap-2 text-[13px] text-muted lg:ml-auto"><ArrowDownUp className="size-4" />
             <select aria-label="Sort incidents" className="input w-auto" value={sort} onChange={(e) => set({ sort: e.target.value === "severity" ? null : e.target.value })}>
               <option value="severity">Severity, then recent</option><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="updated">Recently updated</option><option value="alerts">Most alerts</option></select></label>
@@ -115,7 +119,7 @@ export default function IncidentsPage() {
                   <tr key={i.id} className="row-link" onClick={() => router.push(`/incidents/${i.id}`)}>
                     <td className="max-w-[320px]"><div className="flex items-start gap-2.5"><span className={cn("mt-0.5 h-9 w-1 shrink-0 rounded", SEV_BAR[i.severity])} /><span className="min-w-0"><Link href={`/incidents/${i.id}`} onClick={(e) => e.stopPropagation()} className="block font-semibold leading-snug hover:text-accent">{i.title}</Link><span className="id text-dim">{i.id}</span>{i.source === "manual" && <span className="t-meta ml-2">manual</span>}</span></div></td>
                     <td><SeverityStatus severity={i.severity} /></td>
-                    <td><IncidentState status={i.status} /></td>
+                    <td><span className="inline-flex flex-wrap items-center gap-1.5"><IncidentState status={i.status} /><ActivityTag activity={i.activity} /></span></td>
                     <td><Link href={`/services/${i.service}`} onClick={(e) => e.stopPropagation()} className="font-medium hover:text-accent">{label(i.service)}</Link></td>
                     <td className="num text-right" title={i.related_services.join(", ")}>{i.related_services.length}</td>
                     <td className="num text-right">{i.alert_count}</td>
@@ -131,7 +135,7 @@ export default function IncidentsPage() {
                 <span className={cn("w-1 shrink-0 self-stretch rounded", SEV_BAR[i.severity])} />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[14.5px] font-semibold leading-snug">{i.title}</span>
-                  <span className="mt-1.5 flex flex-wrap items-center gap-2"><SeverityStatus severity={i.severity} /><IncidentState status={i.status} /></span>
+                  <span className="mt-1.5 flex flex-wrap items-center gap-2"><SeverityStatus severity={i.severity} /><IncidentState status={i.status} /><ActivityTag activity={i.activity} /></span>
                   <span className="t-meta mt-1.5 block"><span className="id">{i.id}</span> · origin {label(i.service)} · {i.alert_count} {i.alert_count === 1 ? "alert" : "alerts"} · {isActive(i) ? `open for ${span(i.first_detected_at)}` : `closed ${ago(i.last_updated_at)}`}</span>
                   <span className="mt-0.5 block text-[13px] text-muted">{nextAction(i)}</span>
                 </span></Link></li>))}</ul>

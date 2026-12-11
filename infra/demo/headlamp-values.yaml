@@ -1,0 +1,9 @@
+# Headlamp for the judge demo. The chart's default cluster-admin binding is DISABLED; users sign in with a token
+# for the read-only `headlamp-viewer` ServiceAccount (infra/demo/headlamp-viewer-rbac.yaml).
+clusterRoleBinding:
+  create: false
+service:
+  type: ClusterIP
+resources:
+  requests: {cpu: 20m, memory: 64Mi}
+  limits: {memory: 256Mi}

@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useId, useState, type ComponentType } from "react";
 import {
-  AudioWaveform, Box, ChevronDown, ChevronRight, ClipboardCheck, FileSearch, FlaskConical, Gauge, LayoutGrid, Network,
+  Activity, AudioWaveform, Box, ChevronDown, ChevronRight, ClipboardCheck, FileSearch, FlaskConical, Gauge, LayoutGrid, Network,
   PanelLeftClose, PanelLeftOpen, Search, Server, Settings, ShieldAlert, X,
 } from "lucide-react";
 import { GeminiSparkle } from "@/components/ui/icons";
@@ -11,7 +11,7 @@ import { openSearch } from "./SearchPalette";
 
 type Icon = ComponentType<{ className?: string; strokeWidth?: number }>;
 type Item = { href: string; label: string; icon: Icon };
-type Category = { id: "observe" | "investigate" | "experiment" | "system"; label: string; icon: Icon; items: Item[]; also?: string[] };
+type Category = { id: "observe" | "investigate" | "system"; label: string; icon: Icon; items: Item[]; also?: string[] };
 
 /** The four categories and their pages. Every href is an existing route; nothing here adds or renames a page.
  *  With the top bars gone the sidebar is the only navigation, so Overview (/) and System health (/system), which
@@ -19,17 +19,18 @@ type Category = { id: "observe" | "investigate" | "experiment" | "system"; label
 export const CATEGORIES: Category[] = [
   { id: "observe", label: "Observe", icon: LayoutGrid, items: [
     { href: "/", label: "Overview", icon: LayoutGrid }, { href: "/services", label: "Services", icon: Box },
-    { href: "/monitoring", label: "Monitoring", icon: AudioWaveform }] },
+    { href: "/monitoring", label: "Monitoring", icon: AudioWaveform }, { href: "/telemetry", label: "Telemetry", icon: Activity }] },
   { id: "investigate", label: "Investigate", icon: GeminiSparkle, items: [
     { href: "/incidents", label: "Incidents", icon: ShieldAlert }, { href: "/investigations", label: "Investigations", icon: GeminiSparkle },
     { href: "/evidence", label: "Evidence", icon: FileSearch }] },
-  { id: "experiment", label: "Experiment", icon: FlaskConical, items: [{ href: "/admin", label: "Experiments", icon: FlaskConical }] },
   // Settings is the fixed item at the bottom, so it is not repeated here. System health keeps /system reachable.
   { id: "system", label: "System", icon: Server, items: [
     { href: "/system", label: "System health", icon: Gauge }, { href: "/architecture", label: "Architecture", icon: Network },
     { href: "/evaluations", label: "Evaluation", icon: ClipboardCheck }] },
 ];
 const SETTINGS: Item = { href: "/settings", label: "Settings", icon: Settings };
+/** Fault experiments test TRACE itself. They are deliberately NOT one of the investigation categories above: they sit apart, with Settings, as their own workspace. */
+const LAB: Item = { href: "/admin", label: "Experiments", icon: FlaskConical };
 
 const matches = (path: string, href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(href + "/"));
 const categoryOf = (path: string) => CATEGORIES.find((c) => c.items.some((i) => matches(path, i.href)) || c.also?.some((h) => matches(path, h)))?.id ?? null;
@@ -113,8 +114,13 @@ export function Sidebar({ path, expanded: wide, onExpandedChange, mobile, onClos
       <div className={cn("shrink-0 border-t border-white/[0.07] py-3", expanded ? "px-3" : "flex justify-center")}>
         {expanded ? <ul className="space-y-0.5">
           {mobile && <li><button type="button" onClick={() => { onClose?.(); openSearch(); }} className="flex h-10 w-full items-center gap-3 rounded-xl px-3 text-[14px] font-medium text-[#9BB9BF] hover:bg-white/[0.06] hover:text-[#EAF4F5]"><Search className="size-[18px] text-[#A8C5CB]" strokeWidth={1.9} />Search</button></li>}
+          <li className="px-3 pb-1 pt-1 text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#6f9199]">Test lab</li>
+          <SubLink item={LAB} on={matches(path, LAB.href)} root onPick={picked} />
           <SubLink item={SETTINGS} on={matches(path, SETTINGS.href)} root onPick={picked} /></ul> : (
-          <IconButton label="Settings" href={SETTINGS.href} active={matches(path, SETTINGS.href)}><Settings className="size-[21px]" strokeWidth={matches(path, SETTINGS.href) ? 2.2 : 1.9} /></IconButton>
+          <div className="flex flex-col items-center gap-2">
+            <IconButton label="Experiments" href={LAB.href} active={matches(path, LAB.href)}><FlaskConical className="size-[21px]" strokeWidth={matches(path, LAB.href) ? 2.2 : 1.9} /></IconButton>
+            <IconButton label="Settings" href={SETTINGS.href} active={matches(path, SETTINGS.href)}><Settings className="size-[21px]" strokeWidth={matches(path, SETTINGS.href) ? 2.2 : 1.9} /></IconButton>
+          </div>
         )}
       </div>
     </aside>

@@ -59,11 +59,11 @@ test("Incidents: filters and sorting live in the URL and match the API", async (
   const all = await apiJson("/incidents");
   await page.goto("/incidents?scope=all");
   await settle(page);
-  await page.getByLabel("Severity").selectOption("critical");
+  await page.getByLabel("Severity", { exact: true }).selectOption("critical");
   await expect(page).toHaveURL(/severity=critical/);
   await settle(page);
   const crit = all.items.filter((i: any) => i.severity === "critical");
-  if (crit.length) await expect(page.getByText(crit[0].id).first()).toBeVisible();
+  if (crit.length) await expect(page.getByText(crit[0].id).locator("visible=true").first()).toBeVisible();
   else await expect(page.getByText(/No incidents match/)).toBeVisible();
   await page.getByLabel("Sort incidents").selectOption("newest");
   await expect(page).toHaveURL(/sort=newest/);
@@ -78,6 +78,8 @@ test("Overview: KPI tiles match the topology", async ({ page }) => {
   const kpis = page.getByRole("region", { name: "Key figures" });
   await expect(kpis).toContainText("Services monitored");
   await expect(kpis).toContainText(String(topo.nodes.length));
-  for (const area of ["Service health", "Telemetry sources", "Detection activity", "Recent experiments", "Recovery activity"])
-    await expect(page.getByText(area, { exact: true }).first()).toBeVisible();
+  // The Overview is deliberately lean now: health, the incident, the map and recent alerts. The removed panels live on their own pages.
+  for (const area of ["System health", "Active incidents", "Alerts today"]) await expect(kpis).toContainText(area);
+  for (const area of ["Recent alerts", "How services depend on each other"]) await expect(page.getByText(area, { exact: true }).first()).toBeVisible();
+  for (const gone of ["Telemetry sources", "Detection activity", "Recent experiments", "Recovery activity", "Service health"]) await expect(page.getByText(gone, { exact: true })).toHaveCount(0);
 });

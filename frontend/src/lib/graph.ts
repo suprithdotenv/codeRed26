@@ -171,3 +171,102 @@ export function orderLayers(t: Topology, layerOf: (n: ServiceNode) => string): R
   out.entry = out.entry ?? [];
   return out;
 }
+
+
+/* ---------------------------------------------------------------- vertical dependency layout */
+export const VN = { W: 168, H: 62, GX: 22, GY: 58, MAXCOL: 3, PAD: 6 } as const;
+export interface VerticalLayout { pos: Record<string, { x: number; y: number; row: number }>; width: number; height: number; layerOf: Record<string, number> }
+
+/** Top-to-bottom layout from the declared call edges, and nothing else.
+ *  A service sits one level below the deepest service that calls it, so every arrow points downward and a caller is always above its callees.
+ *  Order inside a level follows where its callers sit (barycentre), ties by id; a level wider than MAXCOL wraps to extra rows.
+ *  Pure function of the nodes' ids and the edges: health, metrics and polling never enter, so positions cannot move between updates. */
+export function layoutVertical(t: Topology): VerticalLayout {
+  const ids = t.nodes.map((n) => n.id).sort();
+  const depth: Record<string, number> = Object.fromEntries(ids.map((id) => [id, 0]));
+  for (let i = 0; i < ids.length; i++) for (const e of t.edges) if (depth[e.source] !== undefined && depth[e.target] !== undefined) depth[e.target] = Math.max(depth[e.target], depth[e.source] + 1);
+  const levels = Math.max(0, ...Object.values(depth)) + 1;
+  const W = VN.MAXCOL * VN.W + (VN.MAXCOL - 1) * VN.GX;
+  const xs: Record<string, number> = {};
+  const pos: VerticalLayout["pos"] = {};
+  let row = 0;
+  for (let l = 0; l < levels; l++) {
+    let layer = ids.filter((id) => depth[id] === l);
+    const bary = (id: string) => { const ps = t.edges.filter((e) => e.target === id && xs[e.source] !== undefined).map((e) => xs[e.source]); return ps.length ? ps.reduce((a, b) => a + b, 0) / ps.length : W / 2; };
+    layer = layer.sort((a, b) => bary(a) - bary(b) || a.localeCompare(b));
+    const nRows = Math.max(1, Math.ceil(layer.length / VN.MAXCOL));
+    const per = Math.ceil(layer.length / nRows);
+    for (let r = 0; r < nRows; r++) {
+      const slice = layer.slice(r * per, (r + 1) * per);
+      const rowW = slice.length * VN.W + (slice.length - 1) * VN.GX;
+      slice.forEach((id, i) => { const x = (W - rowW) / 2 + i * (VN.W + VN.GX) + VN.W / 2; xs[id] = x; pos[id] = { x, y: VN.PAD + row * (VN.H + VN.GY) + VN.H / 2, row }; });
+      row++;
+    }
+  }
+  return { pos, width: W, height: VN.PAD * 2 + row * VN.H + Math.max(0, row - 1) * VN.GY, layerOf: depth };
+}
+
+
+/* ---------------------------------------------------------------- horizontal dependency layout */
+export const HN = { W: 176, H: 58, GX: 96, GY: 20, PAD: 14 } as const;
+export interface HorizontalLayout { pos: Record<string, { x: number; y: number; col: number }>; width: number; height: number }
+
+/** Left-to-right layout from the declared call edges and nothing else: a service sits one column right of the deepest service that calls it,
+ *  so every arrow points rightwards. Order inside a column follows where its callers sit (barycentre), ties by id.
+ *  A pure function of the node ids and edges: health, metrics, investigation results and polling never enter, so positions cannot move. */
+export function layoutHorizontal(t: Topology): HorizontalLayout {
+  const ids = t.nodes.map((n) => n.id).sort();
+  const depth: Record<string, number> = Object.fromEntries(ids.map((id) => [id, 0]));
+  for (let i = 0; i < ids.length; i++) for (const e of t.edges) if (depth[e.source] !== undefined && depth[e.target] !== undefined) depth[e.target] = Math.max(depth[e.target], depth[e.source] + 1);
+  const cols = Math.max(0, ...Object.values(depth)) + 1;
+  const byCol = Array.from({ length: cols }, (_, c) => ids.filter((id) => depth[id] === c));
+  const tallest = Math.max(...byCol.map((c) => c.length));
+  const H = HN.PAD * 2 + tallest * HN.H + (tallest - 1) * HN.GY;
+  const ys: Record<string, number> = {};
+  const pos: HorizontalLayout["pos"] = {};
+  byCol.forEach((layer, c) => {
+    const bary = (id: string) => { const ps = t.edges.filter((e) => e.target === id && ys[e.source] !== undefined).map((e) => ys[e.source]); return ps.length ? ps.reduce((a, b) => a + b, 0) / ps.length : H / 2; };
+    const ordered = [...layer].sort((a, b) => bary(a) - bary(b) || a.localeCompare(b));
+    const colH = ordered.length * HN.H + (ordered.length - 1) * HN.GY;
+    ordered.forEach((id, i) => { const y = (H - colH) / 2 + i * (HN.H + HN.GY) + HN.H / 2; ys[id] = y; pos[id] = { x: HN.PAD + c * (HN.W + HN.GX) + HN.W / 2, y, col: c }; });
+  });
+  return { pos, width: HN.PAD * 2 + cols * HN.W + (cols - 1) * HN.GX, height: H };
+}
+
+/* ---------------------------------------------------------------- what the map may say about causes */
+export type MapPhase = "none" | "loading" | "running" | "completed" | "failed" | "rejected";
+export interface MapRoles { phase: MapPhase; origin: string | null; affected: string[]; uncertain: boolean; note: string | null; warning: string | null }
+const confNum = (c: string) => { const n = Number.parseFloat(c); if (Number.isFinite(n)) return n > 1 ? n / 100 : n; return ({ high: 0.85, medium: 0.55, moderate: 0.55, low: 0.25 } as Record<string, number>)[c.toLowerCase()] ?? 0; };
+export interface InvestigationLike {
+  incident_id: string; status: string; uncertainties: string[];
+  hypotheses: { rank: number; service: string | null; confidence: string; affected_services?: string[]; uncertainty?: string }[];
+  claims: { hypothesis_rank: number; outcome: string }[];
+  verification_summary: { invented_references: number } | null;
+  rounds: { error: string | null }[];
+}
+const blank = (phase: MapPhase, warning: string | null = null): MapRoles => ({ phase, origin: null, affected: [], uncertain: false, note: null, warning });
+
+/** The ONLY source of cause highlighting on a map. It returns marks only when ALL of these hold:
+ *   1. the result is for the incident being shown (a result for another incident is never used, not even as a fallback);
+ *   2. the investigation is completed (running, failed and not-started give nothing);
+ *   3. it passed TRACE's own evidence checks: no invented evidence IDs, and no contradicted claim on the top hypothesis;
+ *   4. the named origin exists in the real topology. Affected services that do not exist are dropped, with a warning.
+ *  An alert, a Prometheus label or the incident's alerting service never reaches this function, so they cannot mark a cause. */
+export function rolesFromInvestigation(inv: InvestigationLike | undefined, ids: Set<string>, incidentId: string | null): MapRoles {
+  if (!incidentId) return blank("none");
+  if (!inv || inv.incident_id !== incidentId) return blank("loading");
+  if (inv.status === "running") return blank("running");
+  if (inv.status === "unavailable") return blank("failed", inv.rounds[inv.rounds.length - 1]?.error ?? "Gemini could not complete the investigation.");
+  if (inv.status !== "completed") return blank("none");
+  const top = inv.hypotheses[0];
+  if (!top) return blank("none");
+  if ((inv.verification_summary?.invented_references ?? 0) > 0) return blank("rejected", "Gemini cited evidence that does not exist in the stored records, so its findings are not drawn on the map.");
+  if (inv.claims.some((c) => c.hypothesis_rank === top.rank && c.outcome === "CONTRADICTED")) return blank("rejected", "TRACE's checks found a claim in Gemini's top hypothesis contradicted by the stored evidence, so its findings are not drawn on the map.");
+  if (!top.service) return { ...blank("completed"), note: "Gemini did not name a service as the cause." };
+  if (!ids.has(top.service)) return blank("rejected", `Gemini named “${top.service}”, which is not a service in the real topology, so its findings are not drawn on the map.`);
+  const claimed = (top.affected_services ?? []).filter((x) => x !== top.service);
+  const affected = claimed.filter((x) => ids.has(x));
+  const dropped = claimed.filter((x) => !ids.has(x));
+  const uncertain = confNum(top.confidence) < 0.7 || !!top.uncertainty || inv.uncertainties.length > 0;
+  return { phase: "completed", origin: top.service, affected, uncertain, note: top.uncertainty ?? inv.uncertainties[0] ?? null, warning: dropped.length ? `Gemini also named ${dropped.join(", ")}, which ${dropped.length === 1 ? "is" : "are"} not in the real topology; ignored.` : null };
+}

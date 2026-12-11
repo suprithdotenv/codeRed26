@@ -25,6 +25,24 @@ def worker_status(db: Session, s: Settings) -> WorkerStatus:
                         last_success_at=hb.last_success_at, last_error=hb.last_error)
 
 
+def is_fresh(i: Incident, s: Settings, now: datetime | None = None) -> bool:
+    """True while the incident has had an alert within `health_fresh_window_s`. The single rule behind both service health
+    and incident activity, so the two can never disagree."""
+    horizon = (now or datetime.now(timezone.utc)) - timedelta(seconds=s.health_fresh_window_s)
+    t = i.last_alert_at or i.last_updated_at  # last_alert_at is NULL only for rows created before it existed
+    t = t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+    return t >= horizon
+
+
+def incident_activity(i: Incident, s: Settings, now: datetime | None = None) -> str:
+    """live  = still open and alerting now (its service is coloured by it);
+    quiet = still open, no recent alert (the service has recovered or the fault is not re-observed), awaiting the engineer;
+    closed = resolved or rejected. Nothing is closed automatically by this classification."""
+    if i.status not in [x.value for x in ACTIVE]:
+        return "closed"
+    return "live" if is_fresh(i, s, now) else "quiet"
+
+
 def active_incidents(db: Session) -> list[Incident]:
     return list(db.scalars(select(Incident).where(Incident.status.in_([x.value for x in ACTIVE]))))
 
@@ -35,15 +53,11 @@ def build_topology(db: Session, topo: Topology, s: Settings) -> TopologyResponse
     # Health reflects the CURRENT situation. A fault that persists is re-observed on every poll, which refreshes the incident, so an
     # incident that has had no alert for a while is not evidence that its service is failing now. It stays linked to the service
     # (active_incident_ids) but does not colour it.
-    horizon = datetime.now(timezone.utc) - timedelta(seconds=s.health_fresh_window_s)
-
-    def _fresh(i: Incident) -> bool:
-        t = i.last_updated_at if i.last_updated_at.tzinfo else i.last_updated_at.replace(tzinfo=timezone.utc)
-        return t >= horizon
-    incidents = [i for i in all_open if _fresh(i)]
+    now = datetime.now(timezone.utc)
+    incidents = [i for i in all_open if is_fresh(i, s, now)]
     stale_of: dict[str, list[Incident]] = {}
     for inc in all_open:
-        if not _fresh(inc):
+        if not is_fresh(inc, s, now):
             for sid in {inc.service, *topo.transitive_callers(inc.service)}:
                 stale_of.setdefault(sid, []).append(inc)
     origin_of: dict[str, list[Incident]] = {}

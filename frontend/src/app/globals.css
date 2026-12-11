@@ -231,3 +231,18 @@ select.input { padding-right: 6px; }
 .gemini aside .bg-\[\#245D66\] { background-color: #303134; }
 .gemini aside .text-\[\#72D8CB\] { color: var(--g-blue); }
 .gemini aside .bg-\[\#72D8CB\] { background-color: var(--g-blue); }
+
+/* Dependency map: dashes travel along an edge only while an incident is alerting. The element persists across renders, so the animation never restarts. */
+@keyframes dep-flow { to { stroke-dashoffset: -14; } }
+.dep-flow { stroke-dasharray: 7 7; animation: dep-flow 0.9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .dep-flow { animation: none; } }
+
+/* Failure runs from a failing service back up to the callers that depend on it, i.e. against the arrow. */
+@keyframes dep-flow-rev { to { stroke-dashoffset: 14; } }
+.dep-flow-rev { stroke-dasharray: 7 7; animation: dep-flow-rev 1s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .dep-flow-rev { animation: none; } }
+
+/* A new alert: one short, small horizontal shake of that box only. It plays once when the class is added and is removed again after ~1 s. */
+@keyframes alert-shake { 0%, 100% { transform: translateX(0); } 15% { transform: translateX(-5px); } 35% { transform: translateX(4px); } 55% { transform: translateX(-3px); } 75% { transform: translateX(2px); } }
+.alert-shake { animation: alert-shake 0.7s ease-in-out 1; }
+@media (prefers-reduced-motion: reduce) { .alert-shake { animation: none; outline: 2px solid color-mix(in srgb, var(--color-crit, #dc2626) 55%, transparent); outline-offset: 2px; } }

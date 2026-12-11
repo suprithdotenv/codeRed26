@@ -1,3 +1,4 @@
+from typing import Literal
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
@@ -41,7 +42,8 @@ def overview(db: Session = Depends(get_db), s: Settings = Depends(get_settings),
         generated_at=datetime.now(timezone.utc), environment=s.environment, application=topo.application,
         services=ServiceCounts(total=len(t.nodes), **counts),
         incidents=IncidentCounts(active=len(active), critical=sum(1 for i in active if i.severity == "critical"),
-                                 alerts_today=ov.alerts_today(db)),
+                                 alerts_today=ov.alerts_today(db),
+                                 live=sum(1 for i in active if ov.is_fresh(i, s)), quiet=sum(1 for i in active if not ov.is_fresh(i, s))),
         worker=ov.worker_status(db, s), sources=probe_sources(s), recent_activity=ov.recent_activity(db))
 
 
@@ -92,12 +94,12 @@ def service_detail(service_id: str, db: Session = Depends(get_db), s: Settings =
     return ServiceDetail(node=node, incidents=node.active_incident_ids, metrics=metrics)
 
 
-def _summary(i: Incident) -> IncidentSummary:
+def _summary(i: Incident, s: Settings) -> IncidentSummary:
     return IncidentSummary(
         id=i.id, title=i.title, service=i.service, environment=i.environment, severity=i.severity,
         status=i.status, source=i.source, related_services=i.related_services, alert_count=len(i.alerts),
         first_detected_at=i.first_detected_at, last_updated_at=i.last_updated_at,
-        engineer_decision=i.engineer_decision, recovery_status=i.recovery_status)
+        engineer_decision=i.engineer_decision, recovery_status=i.recovery_status, activity=ov.incident_activity(i, s))
 
 
 @router.post("/incidents/events", response_model=EventResult, status_code=201)
@@ -114,7 +116,9 @@ def post_event(ev: AnomalyEvent, bg: BackgroundTasks, db: Session = Depends(get_
 
 @router.get("/incidents", response_model=IncidentList)
 def list_incidents(status: IncidentStatus | None = None, severity: Severity | None = None,
-                   service: str | None = None, q: str | None = None, db: Session = Depends(get_db)):
+                   service: str | None = None, q: str | None = None,
+                   activity: Literal["live", "quiet", "closed"] | None = None,
+                   db: Session = Depends(get_db), s: Settings = Depends(get_settings)):
     stmt = select(Incident).order_by(Incident.last_updated_at.desc())
     if status:
         stmt = stmt.where(Incident.status == status.value)
@@ -126,7 +130,9 @@ def list_incidents(status: IncidentStatus | None = None, severity: Severity | No
     if q:
         ql = q.lower()
         items = [i for i in items if ql in i.id.lower() or ql in i.title.lower() or ql in i.service.lower()]
-    return IncidentList(items=[_summary(i) for i in items], total=len(items),
+    if activity:
+        items = [i for i in items if ov.incident_activity(i, s) == activity]
+    return IncidentList(items=[_summary(i, s) for i in items], total=len(items),
                         raw_alerts=sum(sum(a.duplicate_count for a in i.alerts) for i in items))
 
 
@@ -139,7 +145,8 @@ def _ai_state(db: Session, inc: Incident) -> str:
 
 
 @router.get("/incidents/{incident_id}", response_model=IncidentDetail)
-def get_incident(incident_id: str, db: Session = Depends(get_db), topo: Topology = Depends(get_topology)):
+def get_incident(incident_id: str, db: Session = Depends(get_db), topo: Topology = Depends(get_topology),
+                 s: Settings = Depends(get_settings)):
     inc = db.get(Incident, incident_id)
     if inc is None:
         raise HTTPException(404, "incident not found")
@@ -149,9 +156,10 @@ def get_incident(incident_id: str, db: Session = Depends(get_db), topo: Topology
                        ewma_confirmed=None if a.ewma_confirmed is None else bool(a.ewma_confirmed),
                        consecutive_checks=a.consecutive_checks, severity=a.severity, description=a.description,
                        detected_at=a.detected_at, duplicate_count=a.duplicate_count,
-                       role=im.alert_role(topo, origin, a.service)) for a in inc.alerts]
+                       role=im.alert_role(topo, origin, a.service), prometheus_alert=a.prom_alert,
+                       prometheus_active_at=a.prom_active_at) for a in inc.alerts]
     affected = sorted(c for c in topo.transitive_callers(origin) if c in {a.service for a in inc.alerts})
-    return IncidentDetail(**_summary(inc).model_dump(), alerts=alerts, downstream_affected=affected,
+    return IncidentDetail(**_summary(inc, s).model_dump(), alerts=alerts, downstream_affected=affected,
                           ai_investigation=_ai_state(db, inc), basic_summary=ov.basic_summary(inc, topo))
 
 

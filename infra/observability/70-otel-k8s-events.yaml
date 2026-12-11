@@ -19,7 +19,7 @@ metadata: {name: otel-k8s-events, namespace: observability, labels: {app.kuberne
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
-metadata: {name: trace-otel-k8s-events, namespace: default, labels: {app.kubernetes.io/part-of: trace-observability}}
+metadata: {name: trace-otel-k8s-events, namespace: online-boutique, labels: {app.kubernetes.io/part-of: trace-observability}}
 rules:
 - apiGroups: [""]
   resources: [events]
@@ -27,7 +27,7 @@ rules:
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
-metadata: {name: trace-otel-k8s-events, namespace: default, labels: {app.kubernetes.io/part-of: trace-observability}}
+metadata: {name: trace-otel-k8s-events, namespace: online-boutique, labels: {app.kubernetes.io/part-of: trace-observability}}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: trace-otel-k8s-events}
 subjects: [{kind: ServiceAccount, name: otel-k8s-events, namespace: observability}]
 ---
@@ -44,7 +44,7 @@ data:
         objects:
         - name: events
           mode: watch
-          namespaces: [default]
+          namespaces: [online-boutique]
     processors:
       memory_limiter: {check_interval: 2s, limit_mib: 100, spike_limit_mib: 25}
       transform/shape:

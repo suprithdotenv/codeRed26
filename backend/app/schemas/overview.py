@@ -29,9 +29,11 @@ class ServiceCounts(BaseModel):
 
 
 class IncidentCounts(BaseModel):
-    active: int
-    critical: int
+    active: int  # open incidents (live + quiet)
+    critical: int  # critical among the open ones
     alerts_today: int
+    live: int = 0  # open and alerting now
+    quiet: int = 0  # open, no recent alert: awaiting the engineer
 
 
 class ActivityItem(BaseModel):

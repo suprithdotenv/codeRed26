@@ -1,8 +1,8 @@
 import type {
-  AdminStatus, AuditRow, ClusterOverview, Experiment, ScenarioCatalog,
+  AdminStatus, AuditRow, FollowUp, ClusterOverview, Experiment, ScenarioCatalog,
   AiStatus, AnomalyEventInput, Decision, EvalResult, EventResult, EvidenceBundle, IncidentDetail, IncidentList, InvestigationView,
   MonitoringOverview, Overview, RecoveryView, Remediation, SeriesView, ServiceDetail, SourceStatus, TimelineItem, Topology, TopologyEdgeCheck, TimeSeries,
-  ApiHealth, TelemetryHealthReport, WorkloadsReport,
+  ApiHealth, TelemetryHealthReport, EvidenceSources, EvidencePackagePreview, Lifecycle, LoadGen, SourceName, WorkloadsReport, ExplorerSummary, MetricPanels, MetricCompare, LogsResponse, TraceList, TraceDetail,
 } from "./types";
 
 export class ApiError extends Error {
@@ -33,6 +33,12 @@ export const api = {
   adminStatus: () => req<AdminStatus>("/admin/status"),
   adminScenarios: () => req<ScenarioCatalog>("/admin/scenarios"),
   adminCluster: () => req<ClusterOverview>("/admin/cluster"),
+  explorerSummary: (minutes: number) => req<ExplorerSummary>(`/explorer/summary?minutes=${minutes}`),
+  explorerMetrics: (service: string, minutes: number) => req<MetricPanels>(`/explorer/metrics?service=${encodeURIComponent(service)}&minutes=${minutes}`),
+  explorerCompare: (metric: string) => req<MetricCompare>(`/explorer/metrics/compare?metric=${encodeURIComponent(metric)}`),
+  explorerLogs: (p: Record<string, string>) => req<LogsResponse>(`/explorer/logs?${new URLSearchParams(p)}`),
+  explorerTraces: (p: Record<string, string>) => req<TraceList>(`/explorer/traces?${new URLSearchParams(p)}`),
+  explorerTrace: (id: string) => req<TraceDetail>(`/explorer/traces/${encodeURIComponent(id)}`),
   adminExperiments: () => req<{ items: Experiment[] }>("/admin/experiments?limit=50"),
   adminAudit: () => req<{ items: AuditRow[] }>("/admin/audit?limit=60"),
   adminStart: (b: { scenario: string; target: string; duration_s: number; params: Record<string, unknown>; confirm: boolean; confirm_target: string }) =>
@@ -54,7 +60,16 @@ export const api = {
   evidence: (id: string) => req<EvidenceBundle>(`/incidents/${id}/evidence`),
   timeline: (id: string) => req<{ items: TimelineItem[] }>(`/incidents/${id}/timeline`),
   investigation: (id: string) => req<InvestigationView>(`/incidents/${id}/investigation`),
-  startInvestigation: (id: string) => req<{ status: string }>(`/incidents/${id}/investigate`, { method: "POST" }),
+  /** `sources` = the telemetry systems the engineer chose to send; omit to send every source (the original behaviour). */
+  startInvestigation: (id: string, sources?: SourceName[]) =>
+    req<{ status: string; sources: string[] | "all" }>(`/incidents/${id}/investigate`, { method: "POST", ...(sources ? { body: JSON.stringify({ sources }) } : {}) }),
+  followUp: (id: string) => req<FollowUp>(`/incidents/${encodeURIComponent(id)}/investigation/follow-up`),
+  runFollowUp: (id: string) => req<{ status: string; next_round: number; max_rounds: number }>(`/incidents/${encodeURIComponent(id)}/investigation/follow-up`, { method: "POST" }),
+  evidenceSources: (id: string) => req<EvidenceSources>(`/incidents/${encodeURIComponent(id)}/evidence/sources`),
+  evidencePackage: (id: string, sources: SourceName[]) =>
+    req<EvidencePackagePreview>(`/incidents/${encodeURIComponent(id)}/evidence/package?sources=${sources.join(",")}`),
+  lifecycle: (id: string) => req<Lifecycle>(`/incidents/${encodeURIComponent(id)}/lifecycle`),
+  loadgen: () => req<LoadGen>("/loadgen"),
   collectEvidence: (id: string) => req<{ added: number; total: number; new_ids: string[] }>(`/incidents/${id}/evidence/refresh`, { method: "POST" }),
   decide: (id: string, body: { decision: string; note?: string; corrected_cause?: string }) =>
     req<{ engineer_decision: string }>(`/incidents/${id}/decision`, { method: "POST", body: JSON.stringify(body) }),
@@ -62,7 +77,7 @@ export const api = {
   remediations: (id: string) => req<Remediation[]>(`/incidents/${id}/remediations`),
   proposeRemediation: (id: string, body: { action: string; rationale?: string; command: string; expected_outcome?: string }) =>
     req<Remediation>(`/incidents/${id}/remediations`, { method: "POST", body: JSON.stringify(body) }),
-  decideRemediation: (id: string, rid: number, decision: "approve" | "block", note?: string) =>
+  decideRemediation: (id: string, rid: number, decision: "approve" | "reject" | "defer" | "more_evidence", note?: string) =>
     req<Remediation>(`/incidents/${id}/remediations/${rid}/decision`, { method: "POST", body: JSON.stringify({ decision, note }) }),
   recovery: (id: string) => req<RecoveryView>(`/incidents/${id}/recovery`),
   recoveryStart: (id: string) => req<{ recovery_status: string }>(`/incidents/${id}/recovery/start`, { method: "POST" }),

@@ -1,17 +1,19 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { use, useState } from "react";
+import { use, useEffect, useState } from "react";
+import { Sparkles } from "lucide-react";
 import { FlaskConical, ListOrdered } from "lucide-react";
 import { CopyId, EvidenceExplorer } from "@/components/domain/evidence";
+import { Lifecycle } from "@/components/domain/Lifecycle";
 import { InvestigationWorkspace } from "@/components/domain/investigation";
 import { DecisionPanel, RecoveryPanel, RemediationPanel } from "@/components/domain/response";
-import { Card, Empty, IncidentState, Notice, PageHead, Problem, Section, SeverityStatus, Skeleton, Tabs } from "@/components/ui/primitives";
+import { ActivityTag, Card, Empty, IncidentState, Notice, PageHead, Problem, Section, SeverityStatus, Skeleton, Tabs } from "@/components/ui/primitives";
 import { StepTrack, type Step } from "@/components/ui/thread";
-import { api } from "@/lib/api";
-import { useAdminExperiments, useDecisions, useEvidence, useIncident, useIncidentMutation, useInvestigation, useRecovery, useRemediations, useTimeline } from "@/lib/hooks";
+import { useAdminExperiments, useDecisions, useEvidence, useEvidenceSources, useIncident, useInvestigation, useRecovery, useRemediations, useTimeline } from "@/lib/hooks";
+import { SOURCE_LABEL } from "@/lib/graph";
 import { isActive } from "@/lib/incident";
-import type { Alert, IncidentDetail } from "@/lib/types";
+import { sourceChipText, type Alert, type IncidentDetail } from "@/lib/types";
 import { ago, cn, fmtNum, fmtTime, span } from "@/lib/utils";
 
 type Tab = "summary" | "timeline" | "evidence" | "investigation" | "response";
@@ -40,7 +42,7 @@ function Timeline({ id }: { id: string }) {
   );
 }
 const ROLE = { origin: "Likely origin", downstream_symptom: "Downstream symptom", independent: "Independent" } as const;
-const TRIGGER = (a: Alert) => (a.trigger === "critical_rule" ? `Rule${a.rule ? `: ${a.rule}` : ""}` : a.trigger === "statistical" ? "Unusual compared with the last hour" : "Reported manually");
+const TRIGGER = (a: Alert) => (a.prometheus_alert ? `Prometheus alert ${a.prometheus_alert}${a.rule ? ` (${a.rule})` : ""}` : a.trigger === "critical_rule" ? `TRACE rule${a.rule ? `: ${a.rule}` : ""}` : a.trigger === "statistical" ? "Unusual compared with the last hour" : "Reported manually");
 
 function Alerts({ alerts }: { alerts: Alert[] }) {
   const [all, setAll] = useState(false);
@@ -69,7 +71,8 @@ export default function IncidentPage({ params }: { params: Promise<{ id: string 
   const router = useRouter();
   const path = usePathname();
   const sp = useSearchParams();
-  const tab = (["summary", "timeline", "evidence", "investigation", "response"].includes(sp.get("tab") ?? "") ? sp.get("tab") : "summary") as Tab;
+  // The investigation is no longer a tab: it is always on the page, under the incident summary. An old ?tab=investigation link just lands on that page.
+  const tab = (["summary", "timeline", "evidence", "response"].includes(sp.get("tab") ?? "") ? sp.get("tab") : "summary") as Tab;
   const setTab = (t: Tab) => router.replace(`${path}?tab=${t}`, { scroll: false });
 
   const inc = useIncident(id);
@@ -79,7 +82,12 @@ export default function IncidentPage({ params }: { params: Promise<{ id: string 
   const dec = useDecisions(id);
   const rec = useRecovery(id);
   const exps = useAdminExperiments();
-  const start = useIncidentMutation(id, () => api.startInvestigation(id));
+  const src = useEvidenceSources(id);
+  const wantsInvestigation = sp.get("tab") === "investigation";
+  const ready = !!inc.data;
+  useEffect(() => {
+    if (ready && (wantsInvestigation || (typeof window !== "undefined" && window.location.hash === "#investigation"))) document.getElementById("investigation")?.scrollIntoView({ block: "start" });
+  }, [ready, wantsInvestigation]);
 
   if (inc.error) return <Problem title={`Incident ${id}`} error={inc.error} />;
   if (!inc.data) return <Skeleton className="h-96" />;
@@ -106,33 +114,48 @@ export default function IncidentPage({ params }: { params: Promise<{ id: string 
   if (firstOpen > 0 && !stages.some((s) => s.state === "current") && isActive(i)) stages[firstOpen] = { ...stages[firstOpen], state: "current" };
 
   const primary = !isActive(i) ? null
-    : iv?.status === "not_started" ? (tab === "investigation" ? null : <button className="btn btn-primary" disabled={start.isPending} onClick={() => start.mutate(undefined, { onSuccess: () => setTab("investigation") })}>Start investigation</button>)
-      : iv?.status === "completed" && !i.engineer_decision ? (tab === "investigation" ? null : <button className="btn btn-primary" onClick={() => setTab("investigation")}>Review the diagnosis</button>)
+    : iv?.status === "not_started" || iv?.status === "unavailable" ? <button className="btn btn-primary" onClick={() => document.getElementById("investigation")?.scrollIntoView({ behavior: "smooth", block: "start" })}><Sparkles className="size-4" />Investigate with Gemini</button>
+      : iv?.status === "completed" && !i.engineer_decision ? (tab === "response" ? null : <button className="btn btn-primary" onClick={() => setTab("response")}>Confirm or correct the diagnosis</button>)
         : decided && i.recovery_status === "not_started" ? (tab === "response" ? null : <button className="btn btn-primary" onClick={() => setTab("response")}>Plan the fix</button>) : null;
+  const done = iv?.status === "completed";
+  const first = [...i.alerts].sort((a, b) => a.detected_at.localeCompare(b.detected_at))[0];
 
   return (
     <>
       <PageHead back={{ href: "/incidents", label: "Incidents" }}
-        meta={<span className="inline-flex flex-wrap items-center gap-x-4 gap-y-1"><span className="id">{i.id}</span><SeverityStatus severity={i.severity} /><IncidentState status={i.status} /><span>{i.source === "manual" ? "Reported manually" : "Detected automatically"} at {fmtTime(i.first_detected_at, true)}</span></span>}
+        meta={<span className="inline-flex flex-wrap items-center gap-x-4 gap-y-1"><span className="id">{i.id}</span><SeverityStatus severity={i.severity} /><IncidentState status={i.status} /><ActivityTag activity={i.activity} /><span>{i.source === "manual" ? "Reported manually" : "Detected automatically"} at {fmtTime(i.first_detected_at, true)}</span></span>}
         title={i.title} actions={primary} />
 
-      <div className="card mb-6 px-5 py-5"><StepTrack label="Incident progress" steps={stages} /></div>
+      <section className="card mb-5 p-5" aria-label="Incident summary" data-testid="incident-summary">
+        <dl className="grid gap-x-8 gap-y-3 text-[14px] sm:grid-cols-2 lg:grid-cols-4">
+          <div><dt className="text-[12px] font-semibold uppercase tracking-wide text-dim">Alert</dt><dd className="mt-1 break-words font-medium">{first ? (first.prometheus_alert ?? first.rule ?? first.metric) : "—"}</dd></div>
+          <div><dt className="text-[12px] font-semibold uppercase tracking-wide text-dim">Alerting service</dt><dd className="mt-1 font-medium"><Link href={`/services/${i.service}?i=${id}`} className="hover:text-accent">{i.service}</Link></dd></div>
+          <div><dt className="text-[12px] font-semibold uppercase tracking-wide text-dim">Detected</dt><dd className="num mt-1">{fmtTime(i.first_detected_at, true)} UTC <span className="text-dim">({ago(i.first_detected_at)})</span></dd></div>
+          <div><dt className="text-[12px] font-semibold uppercase tracking-wide text-dim">Evidence available</dt><dd className="mt-1 flex flex-wrap gap-1.5" data-testid="summary-sources">{src.data?.sources.length ? src.data.sources.map((x) => <span key={x.source} className={cn("rounded-full border px-2 py-0.5 text-[12.5px]", x.records ? "border-evid/30 bg-evid-soft text-evid" : "border-line text-dim")}>{sourceChipText(x, SOURCE_LABEL[x.source].short)}</span>) : <span className="text-dim">{src.isLoading ? "checking…" : "none collected"}</span>}</dd></div>
+        </dl>
+        {!done && <p className="t-meta mt-3" data-testid="no-conclusion-yet">The service named here is where the alert came from. It is not a root-cause finding: that comes from the Gemini investigation below.</p>}
+        <div className="mt-4 border-t border-line pt-4"><StepTrack label="Incident progress" steps={stages} /></div>
+      </section>
+
+      <section id="investigation" aria-label="Gemini investigation" className="mb-6 scroll-mt-4">
+        <InvestigationWorkspace id={id} />
+      </section>
 
       <Tabs label="Incident sections" value={tab} onChange={setTab} tabs={[
-        { id: "summary", label: "Summary" }, { id: "timeline", label: "Timeline" }, { id: "evidence", label: "Evidence", count: ev.data?.evidence.length },
-        { id: "investigation", label: "Investigation" }, { id: "response", label: "Response" }]} />
+        { id: "summary", label: "Details" }, { id: "timeline", label: "Timeline" }, { id: "evidence", label: "Evidence", count: ev.data?.evidence.length },
+        { id: "response", label: "Response" }]} />
 
       <div className="pt-6">
         {tab === "summary" && (
           <>
             <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
             <Card title="Summary" hint="Written from the stored alerts and the dependency map. It does not use AI.">
-            <p className="text-[15.5px] leading-relaxed">{i.basic_summary}</p>
+            <p className="text-[15.5px] leading-relaxed">{done ? i.basic_summary : `${i.alert_count} alert${i.alert_count === 1 ? "" : "s"} grouped, first from ${i.service}. No root cause is stated until Gemini has investigated.`}</p>
             </Card>
             <Card title="Where">
             <dl className="grid gap-y-4">
-              <div><dt className="text-[13px] text-dim">Likely origin</dt><dd className="mt-1"><Link href={`/services?s=${i.service}`} className="text-[15px] font-medium hover:text-accent">{i.service}</Link></dd></div>
-              <div><dt className="text-[13px] text-dim">Affected downstream</dt><dd className="mt-1 flex flex-wrap gap-1.5">{i.downstream_affected.length ? i.downstream_affected.map((s) => <Link key={s} href={`/services?s=${s}`} className="rounded-md bg-warn-soft px-2 py-0.5 text-[13px] text-warn hover:underline">{s}</Link>) : <span className="text-[14px] text-dim">None found</span>}</dd></div>
+              <div><dt className="text-[13px] text-dim">Alerting service</dt><dd className="mt-1"><Link href={`/services?s=${i.service}`} className="text-[15px] font-medium hover:text-accent">{i.service}</Link></dd></div>
+              <div><dt className="text-[13px] text-dim">Services downstream of it (from the call graph)</dt><dd className="mt-1 flex flex-wrap gap-1.5">{i.downstream_affected.length ? i.downstream_affected.map((s) => <Link key={s} href={`/services?s=${s}`} className="rounded-md bg-warn-soft px-2 py-0.5 text-[13px] text-warn hover:underline">{s}</Link>) : <span className="text-[14px] text-dim">None found</span>}</dd></div>
               <div><dt className="text-[13px] text-dim">Alerts · open for</dt><dd className="num mt-1 text-[14px]">{i.alert_count} · {span(i.first_detected_at, isActive(i) ? null : i.last_updated_at)}</dd></div>
               <div><dt className="text-[13px] text-dim">Recovery</dt><dd className="mt-1 text-[14px] capitalize">{i.recovery_status.replace(/_/g, " ")}</dd></div>
             </dl>
@@ -143,12 +166,12 @@ export default function IncidentPage({ params }: { params: Promise<{ id: string 
               <Link href="/admin?tab=history" className="text-accent hover:underline">See them in the control center</Link>
               <details className="mt-2"><summary className="cursor-pointer text-[13px] text-accent">Which ones</summary>
                 <ul className="mt-1.5 space-y-0.5 text-[13.5px]">{linked.map((e) => <li key={e.id}><span className="id">{e.id}</span> {e.label.toLowerCase()} on {e.target}</li>)}</ul></details></Notice></div>}
+            <div className="mt-4"><Lifecycle id={id} /></div>
             <Section plain={false} title="Alerts in this incident" hint={`${i.alerts.length} grouped here`} className="mt-4"><Alerts alerts={i.alerts} /></Section>
           </>
         )}
         {tab === "timeline" && <Timeline id={id} />}
         {tab === "evidence" && <EvidenceExplorer incidentId={id} cited={cited} />}
-        {tab === "investigation" && <InvestigationWorkspace id={id} />}
         {tab === "response" && (
           <div className="space-y-4">
             <Section plain={false} title="Your decision"><DecisionPanel id={id} current={i.engineer_decision} decisions={dec.data} hasDiagnosis={iv?.status === "completed"} /></Section>

@@ -64,6 +64,10 @@ def http(monkeypatch):
     return install
 
 
+# Automatic log collection also asks Loki how many lines exist in the window (an instant query). These tests say there are none, so no context lines are added.
+NOCOUNT = {"/loki/api/v1/query": ok({"status": "success", "data": {"result": []}})}
+
+
 def ns(t: datetime) -> str:
     return str(int(t.timestamp() * 1e9))
 
@@ -91,7 +95,7 @@ def test_loki_server_error_is_retried_once_then_error_with_status(http):
 
 def test_loki_transient_failure_recovers_on_retry(http):
     answers = iter([httpx.Response(502), httpx.Response(200, json=loki_body([(END, "ERROR timeout")]))])
-    http({"/loki/api/v1/query_range": lambda p: next(answers)})
+    http({**NOCOUNT, "/loki/api/v1/query_range": lambda p: next(answers)})
     assert A.fetch_logs(S, "paymentservice", START, END, "local").state == SourceState.OK
 
 
@@ -101,7 +105,7 @@ def test_loki_broken_json_is_error(http):
 
 
 def test_loki_no_matching_lines_is_empty_and_says_it_proves_nothing(http):
-    http({"/loki/api/v1/query_range": ok({"status": "success", "data": {"result": []}})})
+    http({**NOCOUNT, "/loki/api/v1/query_range": ok({"status": "success", "data": {"result": []}})})
     out = A.fetch_logs(S, "paymentservice", START, END, "local")
     assert out.state == SourceState.EMPTY and out.records == []
     assert "does not mean paymentservice worked correctly" in out.detail
@@ -109,7 +113,7 @@ def test_loki_no_matching_lines_is_empty_and_says_it_proves_nothing(http):
 
 def test_loki_lines_are_normalised_with_id_time_reference_and_query(http):
     t = END - timedelta(minutes=2)
-    http({"/loki/api/v1/query_range": ok(loki_body([(t, "ERROR connection pool exhausted (5000 ms)")]))})
+    http({**NOCOUNT, "/loki/api/v1/query_range": ok(loki_body([(t, "ERROR connection pool exhausted (5000 ms)")]))})
     out = A.fetch_logs(S, "paymentservice", START, END, "local")
     assert out.state == SourceState.OK
     r = out.records[0]
@@ -123,13 +127,13 @@ def test_loki_lines_are_normalised_with_id_time_reference_and_query(http):
 
 def test_loki_hitting_the_line_limit_is_sampled(http):
     lines = [(END - timedelta(seconds=i), f"ERROR {i}") for i in range(5)]
-    http({"/loki/api/v1/query_range": ok(loki_body(lines))})
+    http({**NOCOUNT, "/loki/api/v1/query_range": ok(loki_body(lines))})
     out = A.fetch_logs(S, "paymentservice", START, END, "local", limit=5)
     assert out.state == SourceState.SAMPLED and "more may exist" in out.detail
 
 
 def test_loki_lines_are_redacted_before_they_become_evidence(http):
-    http({"/loki/api/v1/query_range": ok(loki_body([(END, "charge failed for bob@example.com from 10.1.2.3")]))})
+    http({**NOCOUNT, "/loki/api/v1/query_range": ok(loki_body([(END, "charge failed for bob@example.com from 10.1.2.3")]))})
     content = A.fetch_logs(S, "paymentservice", START, END, "local").records[0].content
     assert "bob@example.com" not in content and "10.1.2.3" not in content
 
@@ -264,7 +268,7 @@ def test_prometheus_with_some_metric_queries_failing_is_sampled(http):
 # =============================================================================== the bounds themselves
 def test_window_longer_than_an_hour_is_cut_to_an_hour(http):
     seen = {}
-    http({"/loki/api/v1/query_range": lambda p: (seen.update(p), httpx.Response(200, json={"data": {"result": []}}))[1]})
+    http({**NOCOUNT, "/loki/api/v1/query_range": lambda p: (seen.update(p), httpx.Response(200, json={"data": {"result": []}}))[1]})
     out = A.fetch_logs(S, "paymentservice", END - timedelta(hours=6), END, "local")
     assert out.end - out.start == timedelta(minutes=60)
     assert int(seen["end"]) - int(seen["start"]) == int(60 * 60 * 1e9)
