@@ -26,6 +26,7 @@ class EventBus:
         self._ring: deque[dict] = deque(maxlen=RING)
         self._subs: set[tuple[asyncio.AbstractEventLoop, asyncio.Queue]] = set()
         self._lock = threading.Lock()
+        self.listeners: list = []       # called (no arguments) after each publish; used to drop cached read-only pages
         self.started_at = datetime.now(timezone.utc)
 
     def publish(self, event_type: str, **fields: Any) -> dict:
@@ -38,6 +39,11 @@ class EventBus:
                 loop.call_soon_threadsafe(q.put_nowait, ev)
             except RuntimeError:        # that loop is closed; it will be dropped on unsubscribe
                 pass
+        for fn in list(self.listeners):
+            try:
+                fn()
+            except Exception:           # noqa: BLE001  a listener must never break publishing
+                pass
         return ev
 
     def subscribe(self) -> tuple[asyncio.AbstractEventLoop, asyncio.Queue]:
@@ -45,6 +51,10 @@ class EventBus:
         with self._lock:
             self._subs.add(sub)
         return sub
+
+    def has_subscribers(self) -> bool:
+        with self._lock:
+            return bool(self._subs)
 
     def unsubscribe(self, sub) -> None:
         with self._lock:

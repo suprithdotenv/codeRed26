@@ -29,6 +29,8 @@ services:
         value: "false"
       - key: TRACE_KUBERNETES_ENABLED
         value: "false"
+      - key: TRACE_READ_CACHE_S     # reuse the Overview/incident pages for up to 20 s; cleared on every change (see backend/app/core/readcache.py)
+        value: "20"
       - key: TRACE_LOG_LEVEL
         value: INFO
       # Prometheus, Loki, Jaeger and Kubernetes are intentionally NOT configured: they run in the kind cluster, not on Render.

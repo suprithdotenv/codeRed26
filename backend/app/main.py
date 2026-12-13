@@ -19,8 +19,9 @@ from app.api.v1.routes_live import router as router_live
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.core.security import SecurityMiddleware
+from app.core.readcache import ReadCache, keep_hot
 from app.db.session import init_db
-from app.services import chaos, live
+from app.services import chaos, events, live
 
 
 @asynccontextmanager
@@ -30,12 +31,18 @@ async def lifespan(_: FastAPI):
     init_db()
     chaos.start_watchdog()  # enforces every experiment deadline, also after a restart
     watcher = asyncio.create_task(live.run_watcher())   # turns authoritative state changes into live events
+    cache = ReadCache.instance
+    if cache is not None:
+        events.bus.listeners.append(cache.clear)     # every live event also drops the cached pages
+    refresher = asyncio.create_task(keep_hot(cache, app, s.api_token, max(5.0, s.read_cache_s * 0.6))) if cache else None
     if not s.api_token:
         logging.getLogger("trace").warning("TRACE_API_TOKEN is not set: the API has no authentication and every caller can approve, reject and resolve. "
                                            "Acceptable only on a loopback-only demo; set a token before exposing it.")
     logging.getLogger("trace").info("TRACE API started", extra={"ctx": {"environment": s.environment}})
     yield
     watcher.cancel()
+    if refresher:
+        refresher.cancel()
 
 
 app = FastAPI(title="TRACE API", version="0.1.0", lifespan=lifespan)
@@ -48,6 +55,8 @@ async def _database_unavailable(_request: Request, exc: OperationalError):
     return JSONResponse({"detail": "The database is unavailable. Nothing was changed; try again shortly."}, status_code=503)
 
 
+if get_settings().read_cache_s > 0:      # added first = innermost: it runs only after authentication has passed
+    app.add_middleware(ReadCache, ttl=get_settings().read_cache_s, keep_hot=get_settings().read_cache_keep_hot_s)
 app.add_middleware(SecurityMiddleware)
 app.add_middleware(GZipMiddleware, minimum_size=1024)   # the incident list is ~100 KB of JSON; it compresses about 10x on the hop to the web server
 if get_settings().cors_origin_list:   # outermost, so a preflight is answered before the token check; off unless TRACE_CORS_ORIGINS is set

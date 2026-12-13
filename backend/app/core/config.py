@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     # postgres:// or postgresql:// URL is rewritten to the psycopg 3 driver (see _normalise_database_url).
     database_url: str = Field(f"sqlite:///{REPO_ROOT / 'backend' / 'trace.db'}",
                               validation_alias=AliasChoices("TRACE_DATABASE_URL", "DATABASE_URL", "database_url"))
+    # Seconds a computed read-only page (Overview, incident views) may be reused. 0 = off (default; the local demo always reads live).
+    # For a hosted database set about 20: see app/core/readcache.py for why it cannot serve stale data after a change.
+    read_cache_s: float = 0.0
+    read_cache_keep_hot_s: float = 600.0
     # Browser origins allowed to call the API directly. EMPTY (default) = no CORS: the web UI proxies /api/v1 server-side, so none is needed.
     # Comma-separated, exact origins only (e.g. https://orbit.example.com). Never "*".
     cors_origins: str = ""

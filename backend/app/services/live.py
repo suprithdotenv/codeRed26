@@ -231,8 +231,15 @@ class Watcher:
 
 
 async def run_watcher(period_s: float = 1.0) -> None:
+    """Publishes state changes for the live WebSocket. A tick reads the whole state (dozens of queries), so it only runs while at least one
+    browser is connected: with nobody listening it would cost the database (and, on a hosted database, a network round trip per query) for
+    nothing, and it competes with real requests for connections and CPU. Events are only hints and the REST API stays authoritative, so a
+    client that connects later is correct without them; the first tick after a connection publishes whatever changed meanwhile."""
     w = Watcher()
     while True:
+        if not events.bus.has_subscribers():
+            await asyncio.sleep(period_s)
+            continue
         try:
             await asyncio.to_thread(w.tick)
         except asyncio.CancelledError:
