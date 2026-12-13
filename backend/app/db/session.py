@@ -15,10 +15,16 @@ class Base(DeclarativeBase):
 
 
 _settings = get_settings()
-engine = create_engine(
-    _settings.database_url,
-    connect_args={"check_same_thread": False} if _settings.database_url.startswith("sqlite") else {},
-)
+def _engine_args(url: str) -> dict:
+    if url.startswith("sqlite"):
+        return {"connect_args": {"check_same_thread": False}}
+    # PostgreSQL (hosted). pre_ping + recycle: free hosts close idle connections, so a stale one is replaced instead of failing a request.
+    # A small pool: free database tiers allow few connections. prepare_threshold=None keeps it working through a transaction-mode pooler
+    # (pgbouncer / Supabase pooler on port 6543), which does not support server-side prepared statements.
+    return {"pool_pre_ping": True, "pool_recycle": 280, "pool_size": 3, "max_overflow": 2, "connect_args": {"prepare_threshold": None}}
+
+
+engine = create_engine(_settings.database_url, **_engine_args(_settings.database_url))
 
 
 if _settings.database_url.startswith("sqlite"):
@@ -37,8 +43,23 @@ if _settings.database_url.startswith("sqlite"):
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 
-def init_db() -> None:
-    migrate(engine)
+def init_db(attempts: int = 5, delay_s: float = 3.0) -> None:
+    """Migrate on start. A hosted database can take a moment to wake or accept connections, so a connection failure is retried a few times
+    before the process gives up (and reports why). A migration error that is not a connection problem is raised at once."""
+    import logging
+    import time
+
+    from sqlalchemy.exc import OperationalError
+
+    for n in range(1, attempts + 1):
+        try:
+            migrate(engine)
+            return
+        except OperationalError as e:
+            if n == attempts:
+                raise
+            logging.getLogger("trace").warning("database not reachable, retrying", extra={"ctx": {"attempt": n, "type": type(e.orig).__name__ if e.orig else "OperationalError"}})
+            time.sleep(delay_s)
 
 
 def migrate(eng) -> None:

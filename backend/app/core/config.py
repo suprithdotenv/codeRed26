@@ -17,7 +17,13 @@ class Settings(BaseSettings):
 
     environment: str = "local-kind"
     log_level: str = "INFO"
-    database_url: str = f"sqlite:///{REPO_ROOT / 'backend' / 'trace.db'}"
+    # SQLite for local use. For hosting set TRACE_DATABASE_URL (or the conventional DATABASE_URL) to a PostgreSQL URL; a plain
+    # postgres:// or postgresql:// URL is rewritten to the psycopg 3 driver (see _normalise_database_url).
+    database_url: str = Field(f"sqlite:///{REPO_ROOT / 'backend' / 'trace.db'}",
+                              validation_alias=AliasChoices("TRACE_DATABASE_URL", "DATABASE_URL", "database_url"))
+    # Browser origins allowed to call the API directly. EMPTY (default) = no CORS: the web UI proxies /api/v1 server-side, so none is needed.
+    # Comma-separated, exact origins only (e.g. https://orbit.example.com). Never "*".
+    cors_origins: str = ""
     topology_file: Path = REPO_ROOT / "config" / "topology.yaml"
 
     # Observability backends (read-only access).
@@ -116,6 +122,26 @@ class Settings(BaseSettings):
             self.promql_cpu_cores = self.promql_cpu_cores.replace('namespace="default"', f'namespace="{ns}"')
             self.promql_memory_bytes = self.promql_memory_bytes.replace('namespace="default"', f'namespace="{ns}"')
         return self
+
+    @field_validator("database_url", mode="after")
+    @classmethod
+    def _normalise_database_url(cls, v: str) -> str:
+        """Hosts hand out postgres:// or postgresql:// URLs; SQLAlchemy would then look for the psycopg2 driver, which is not installed."""
+        for old in ("postgres://", "postgresql://"):
+            if v.startswith(old):
+                return "postgresql+psycopg://" + v[len(old):]
+        return v
+
+    @field_validator("cors_origins", mode="after")
+    @classmethod
+    def _no_wildcard_cors(cls, v: str) -> str:
+        if any(o.strip() == "*" for o in v.split(",")):
+            raise ValueError("TRACE_CORS_ORIGINS must list exact origins; a wildcard is not allowed")
+        return v
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
 
     @field_validator("api_token", "gemini_api_key", "gemini_model", "gemini_price_in_per_m", "gemini_price_out_per_m", mode="before")
     @classmethod

@@ -3,6 +3,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError
 
@@ -47,6 +48,9 @@ async def _database_unavailable(_request: Request, exc: OperationalError):
 
 
 app.add_middleware(SecurityMiddleware)
+if get_settings().cors_origin_list:   # outermost, so a preflight is answered before the token check; off unless TRACE_CORS_ORIGINS is set
+    app.add_middleware(CORSMiddleware, allow_origins=get_settings().cors_origin_list, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+                       allow_headers=["Authorization", "Content-Type", "X-TRACE-Token"], allow_credentials=False)
 app.include_router(router)
 app.include_router(router_phase2)
 app.include_router(router_admin)
