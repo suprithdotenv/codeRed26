@@ -77,9 +77,12 @@ def _shows_down(signals: list[dict]) -> str | None:
     return None
 
 
-def build_topology(db: Session, topo: Topology, s: Settings) -> TopologyResponse:
-    worker = worker_status(db, s)
-    all_open = active_incidents(db)
+def build_topology(db: Session, topo: Topology, s: Settings, *, worker: WorkerStatus | None = None,
+                   all_open: list[Incident] | None = None) -> TopologyResponse:
+    """`worker` and `all_open` may be passed by a caller that already loaded them, so one request does not read the same rows twice
+    (each read is a network round trip to a hosted database)."""
+    worker = worker if worker is not None else worker_status(db, s)
+    all_open = all_open if all_open is not None else active_incidents(db)
     # Health reflects the CURRENT situation. A fault that persists is re-observed on every poll, which refreshes the incident, so an
     # incident that has had no alert for a while is not evidence that its service is failing now. It stays linked to the service
     # (active_incident_ids) but does not colour it.

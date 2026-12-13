@@ -19,9 +19,9 @@ def _engine_args(url: str) -> dict:
     if url.startswith("sqlite"):
         return {"connect_args": {"check_same_thread": False}}
     # PostgreSQL (hosted). pre_ping + recycle: free hosts close idle connections, so a stale one is replaced instead of failing a request.
-    # A small pool: free database tiers allow few connections. prepare_threshold=None keeps it working through a transaction-mode pooler
+    # A modest pool (8 at most): free database tiers allow few connections, but the Overview opens several requests at once. prepare_threshold=None keeps it working through a transaction-mode pooler
     # (pgbouncer / Supabase pooler on port 6543), which does not support server-side prepared statements.
-    return {"pool_pre_ping": True, "pool_recycle": 280, "pool_size": 3, "max_overflow": 2, "connect_args": {"prepare_threshold": None}}
+    return {"pool_pre_ping": True, "pool_recycle": 280, "pool_size": 5, "max_overflow": 3, "connect_args": {"prepare_threshold": None}}
 
 
 engine = create_engine(_settings.database_url, **_engine_args(_settings.database_url))

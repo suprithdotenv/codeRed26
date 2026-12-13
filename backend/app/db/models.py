@@ -63,8 +63,10 @@ class Incident(Base):
     resolution_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     investigation_hold: Mapped[str | None] = mapped_column(String(12), nullable=True)   # deferred | stopped | NULL
 
+    # selectin: every list view (incidents, topology, overview, live state) reads each incident's alerts. Loading them lazily costs one query PER
+    # incident (hundreds per page), which a remote database turns into tens of seconds; selectin loads them for all incidents in one extra query.
     alerts: Mapped[list["Alert"]] = relationship(
-        back_populates="incident", order_by="Alert.detected_at", cascade="all, delete-orphan"
+        back_populates="incident", order_by="Alert.detected_at", cascade="all, delete-orphan", lazy="selectin"
     )
 
 

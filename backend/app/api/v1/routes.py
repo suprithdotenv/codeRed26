@@ -51,16 +51,17 @@ def sources(s: Settings = Depends(get_settings)):
 @router.get("/overview", response_model=OverviewResponse)
 def overview(db: Session = Depends(get_db), s: Settings = Depends(get_settings),
              topo: Topology = Depends(get_topology)):
-    t = ov.build_topology(db, topo, s)
-    counts = {h: sum(1 for n in t.nodes if n.health == h) for h in ("healthy", "degraded", "failing", "unknown")}
+    worker = ov.worker_status(db, s)
     active = ov.active_incidents(db)
+    t = ov.build_topology(db, topo, s, worker=worker, all_open=active)     # reuse what was just read: the same rows are not fetched twice
+    counts = {h: sum(1 for n in t.nodes if n.health == h) for h in ("healthy", "degraded", "failing", "unknown")}
     return OverviewResponse(
         generated_at=datetime.now(timezone.utc), environment=s.environment, application=topo.application,
         services=ServiceCounts(total=len(t.nodes), **counts),
         incidents=IncidentCounts(active=len(active), critical=sum(1 for i in active if i.severity == "critical"),
                                  alerts_today=ov.alerts_today(db),
                                  live=sum(1 for i in active if ov.is_fresh(i, s)), quiet=sum(1 for i in active if not ov.is_fresh(i, s))),
-        worker=ov.worker_status(db, s), sources=probe_sources(s), recent_activity=ov.recent_activity(db))
+        worker=worker, sources=probe_sources(s), recent_activity=ov.recent_activity(db))
 
 
 _METRICS = {
@@ -110,10 +111,15 @@ def service_detail(service_id: str, db: Session = Depends(get_db), s: Settings =
     return ServiceDetail(node=node, incidents=node.active_incident_ids, metrics=metrics)
 
 
-def _summary(i: Incident, s: Settings) -> IncidentSummary:
+def _summary(i: Incident, s: Settings, investigated: set[str] | None = None) -> IncidentSummary:
+    """`investigated` = ids of incidents that have at least one investigation round. A list passes it (one query for all incidents);
+    a single incident leaves it None and is looked up on its own."""
     alerting = sorted({a.service for a in i.alerts}, key=lambda x: (x != i.service, x))     # the suspected origin first, then the rest
     sess = object_session(i)
-    started = bool(sess and sess.scalar(select(func.count()).select_from(InvestigationRound).where(InvestigationRound.incident_id == i.id)))
+    if investigated is not None:
+        started = i.id in investigated
+    else:
+        started = bool(sess and sess.scalar(select(func.count()).select_from(InvestigationRound).where(InvestigationRound.incident_id == i.id)))
     recent = (datetime.now(timezone.utc) - (i.first_detected_at if i.first_detected_at.tzinfo else i.first_detected_at.replace(tzinfo=timezone.utc))).total_seconds() < 1800
     live = ov.incident_activity(i, s) == "live"
     needs = ov.incident_activity(i, s) != "closed" and not started and not i.investigation_hold and (live or recent)
@@ -157,7 +163,8 @@ def list_incidents(status: IncidentStatus | None = None, severity: Severity | No
         items = [i for i in items if ql in i.id.lower() or ql in i.title.lower() or ql in i.service.lower()]
     if activity:
         items = [i for i in items if ov.incident_activity(i, s) == activity]
-    return IncidentList(items=[_summary(i, s) for i in items], total=len(items),
+    investigated = set(db.scalars(select(InvestigationRound.incident_id).distinct()))     # one query for the whole list, not one per incident
+    return IncidentList(items=[_summary(i, s, investigated) for i in items], total=len(items),
                         raw_alerts=sum(sum(a.duplicate_count for a in i.alerts) for i in items))
 
 
