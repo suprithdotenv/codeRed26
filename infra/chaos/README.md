@@ -3,7 +3,7 @@
 The Admin Control Center never receives cluster-admin credentials, and the browser never talks to Kubernetes.
 
 ```
-browser ──▶ TRACE API (validates, audits)  ──▶  kubectl proxy :8002  ──impersonates──▶  ServiceAccount trace-system/trace-chaos
+browser ──▶ ORBIT API (validates, audits)  ──▶  kubectl proxy :8002  ──impersonates──▶  ServiceAccount trace-system/trace-chaos
                                                                                         │  (Role in infra/chaos/rbac.yaml)
                                                                                         ▼
                                                                                   Kubernetes API server (enforces RBAC)
@@ -37,7 +37,7 @@ kubectl delete -f infra/chaos/rbac.yaml                     # remove the identit
 
 ## Defence in depth
 
-1. **TRACE API** accepts only predefined scenarios, approved services, range-checked parameters, `confirm=true` and the typed service name; unknown JSON fields are rejected; mutations return 403 unless `TRACE_CHAOS_ENABLED=true`.
+1. **ORBIT API** accepts only predefined scenarios, approved services, range-checked parameters, `confirm=true` and the typed service name; unknown JSON fields are rejected; mutations return 403 unless `TRACE_CHAOS_ENABLED=true`.
 2. **Controller** never builds a command from caller text. The only shell script (latency) interpolates integers and a validated IP.
 3. **RBAC** independently stops writes to anything outside the Role even if the controller were wrong.
 4. **Proxy** is localhost-only. Do not expose port 8002.

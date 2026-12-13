@@ -1,8 +1,8 @@
-# TRACE — Evidence-grounded cloud incident investigation
+# ORBIT — Evidence-grounded cloud incident investigation
 
-**CodeRed'26 · Niveus PS-02.** TRACE watches a running microservice system, turns anomalies into incidents, gathers
+**CodeRed'26 · Niveus PS-02.** ORBIT watches a running microservice system, turns anomalies into incidents, gathers
 bounded and redacted evidence from metrics, logs, traces and Kubernetes events, and lets an AI model propose root causes
-that are then checked against that evidence. An engineer makes the decisions. TRACE never changes the cluster to "fix" anything.
+that are then checked against that evidence. An engineer makes the decisions. ORBIT never changes the cluster to "fix" anything.
 
 The demo system is Google's Online Boutique (12 services) on a local `kind` cluster named `trace`.
 
@@ -10,7 +10,7 @@ The demo system is Google's Online Boutique (12 services) on a local `kind` clus
 
 ## Contents
 
-1. [What TRACE does](#what-trace-does)
+1. [What ORBIT does](#what-orbit-does)
 2. [Current status](#current-status)
 3. [Architecture](#architecture)
 4. [Repository layout](#repository-layout)
@@ -27,17 +27,17 @@ The demo system is Google's Online Boutique (12 services) on a local `kind` clus
 
 ---
 
-## What TRACE does
+## What ORBIT does
 
 | Stage | What happens |
 |---|---|
 | **Observe** | OpenTelemetry, Prometheus, Loki, Jaeger and kube-state-metrics collect metrics, logs, traces and pod state. |
 | **Detect** | A worker polls Prometheus every 30 s. Statistical detection (MAD + EWMA, three consecutive checks) and a few critical rules raise anomaly events. |
 | **Group** | The incident manager merges alerts into one incident only when services are directly linked in the call graph and the alerts are close in time. |
-| **Gather evidence** | For each incident TRACE collects metrics, logs, traces and cluster events for every affected service. Each record gets a stable ID such as `EV-007`. |
+| **Gather evidence** | For each incident ORBIT collects metrics, logs, traces and cluster events for every affected service. Each record gets a stable ID such as `EV-007`. |
 | **Investigate** | An AI model (Gemini, optional) can run up to three rounds, asking for more evidence through a validated request vocabulary. |
 | **Verify** | Every claim the model makes is checked against the stored evidence. Invented IDs, misquotes and unsupported causal claims are flagged. |
-| **Decide** | The engineer confirms, corrects or rejects a hypothesis and approves a remediation. TRACE records the decision and **does not execute it**. |
+| **Decide** | The engineer confirms, corrects or rejects a hypothesis and approves a remediation. ORBIT records the decision and **does not execute it**. |
 | **Recover** | Recovery is verified from live telemetry, never assumed. |
 
 ## Current status
@@ -204,7 +204,7 @@ Interactive docs at `/docs`. Main groups, all under `/api/v1`:
 | Evidence | `GET /incidents/{id}/evidence`, `GET /incidents/{id}/timeline`, `POST /incidents/{id}/evidence/refresh` |
 | Investigation | `POST /incidents/{id}/investigate` (one round), `GET /incidents/{id}/investigation`, `GET`/`POST /incidents/{id}/investigation/follow-up` (fetch what Gemini asked for, or retry its answer), `POST .../investigation/hold` (defer, stop, resume) |
 | Incident handling | `POST /incidents/{id}/acknowledge`, `/assign`, `/resolve` (written reason required), `/reopen`; all audited |
-| Decisions and response | `/incidents/{id}/decisions`, `/incidents/{id}/remediations`, `POST .../remediations/{rid}/decision` (`approve`, `reject`, `defer`, `more_evidence`). Approval never runs anything: the engineer applies the change and TRACE verifies recovery |
+| Decisions and response | `/incidents/{id}/decisions`, `/incidents/{id}/remediations`, `POST .../remediations/{rid}/decision` (`approve`, `reject`, `defer`, `more_evidence`). Approval never runs anything: the engineer applies the change and ORBIT verifies recovery |
 | Recovery | `/incidents/{id}/recovery`, `/recovery/start`, `/recovery/check`, `/incidents/lifecycle/preview`, `/incidents/lifecycle/sweep` |
 | Telemetry | five read-only endpoints for source health and Kubernetes event history |
 | Admin | `/admin/status`, `/admin/scenarios`, `/admin/experiments`, `/admin/audit` |
@@ -232,7 +232,7 @@ Writes go through a separate least-privilege proxy and service account (`infra/c
 * **Read-only by default.** Evidence adapters issue GET requests only, and the read proxy rejects anything else.
 * **No remediation execution.** Approval records the engineer's decision. Remediation commands pass an allow-list gate (`scale`, `rollout restart/undo`, `set resources/env` on one topology deployment in `default`) and are shown, not run.
 * **Fault injection is opt-in, bounded and audited.**
-* **Payment data.** Redaction runs in the collector before Loki and again in the backend. Known limit: raw logs still exist in the kind node's `/var/log/pods`, outside Loki and TRACE.
+* **Payment data.** Redaction runs in the collector before Loki and again in the backend. Known limit: raw logs still exist in the kind node's `/var/log/pods`, outside Loki and ORBIT.
 * **Events collector RBAC** is a namespaced Role: `get/list/watch` on `events` in `default` only.
 * **No fabricated success.** Without an AI key an investigation is "unavailable" with no hypotheses.
 * **Secrets** live only in `.env`, which is git-ignored.
@@ -254,8 +254,8 @@ Backend tests cover detection rules, incident grouping, evidence ID stability an
 
 * **Live Gemini** has run round-one investigations (live provider verified). Live Gemini has not yet asked for follow-up evidence, so the follow-up rounds are verified with a mocked transport and mocked browser responses only.
 * Schema changes are Alembic migrations (`backend/migrations`, head `0002`), applied at startup by `app/db/session.py`; `GET /api/v1/ready` reports the schema version. The database is SQLite.
-* `POST /api/v1/incidents/{id}/investigation/messages` (engineer context or a question that starts a real Gemini round); remediation decision `applied` is an engineer attestation, never an action TRACE takes.
-* Remediation execution is OFF by default (`TRACE_EXECUTION_ENABLED=true` turns it on). When on, an engineer-approved `scale`, `rollout restart`, `set env` or `set resources` can be applied as a separate explicit step (`POST /incidents/{id}/remediations/{rid}/execute`) through the least-privilege chaos write proxy; it is bound to the approved recommendation, preflighted, logged, and rollback-able except restarts. `rollout undo` is never executed by TRACE. Execution never marks recovery; telemetry does. Resolving an incident is always an engineer action.
+* `POST /api/v1/incidents/{id}/investigation/messages` (engineer context or a question that starts a real Gemini round); remediation decision `applied` is an engineer attestation, never an action ORBIT takes.
+* Remediation execution is OFF by default (`TRACE_EXECUTION_ENABLED=true` turns it on). When on, an engineer-approved `scale`, `rollout restart`, `set env` or `set resources` can be applied as a separate explicit step (`POST /incidents/{id}/remediations/{rid}/execute`) through the least-privilege chaos write proxy; it is bound to the approved recommendation, preflighted, logged, and rollback-able except restarts. `rollout undo` is never executed by ORBIT. Execution never marks recovery; telemetry does. Resolving an incident is always an engineer action.
 * `scripts/insufficient_demo.sh up|down` runs an isolated simulated scenario (synthetic evidence, real Gemini) on :8030/:3001; it never touches live monitoring.
 * Only 7 of the 10 application services emit traces; the Node.js services drop trace context, so some dependency edges are inferred rather than observed.
 * Span-derived metrics do not exist for cart, shipping and ad services; they show "no data", never zero.

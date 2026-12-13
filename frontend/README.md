@@ -1,11 +1,11 @@
-# TRACE frontend
+# ORBIT frontend
 
-The web interface for **TRACE**, an AI-assisted incident investigation tool for Kubernetes microservices.
-It shows service health and dependencies, groups alerts into incidents, explores the evidence TRACE retrieves
+The web interface for **ORBIT**, an AI-assisted incident investigation tool for Kubernetes microservices.
+It shows service health and dependencies, groups alerts into incidents, explores the evidence ORBIT retrieves
 (metrics, logs, traces, cluster events), and presents Gemini's evidence-backed root-cause analysis, with every
 claim checked against the original records.
 
-Everything on screen comes from the TRACE backend API. The UI never invents data: a missing source is shown as
+Everything on screen comes from the ORBIT backend API. The UI never invents data: a missing source is shown as
 missing, and a service without telemetry is shown as *unknown*, never as healthy.
 
 ## Stack
@@ -21,7 +21,7 @@ missing, and a service without telemetry is shown as *unknown*, never as healthy
 
 ## Getting started
 
-Requirements: Node.js 22, and the TRACE backend running (by default on `http://127.0.0.1:8000`).
+Requirements: Node.js 22, and the ORBIT backend running (by default on `http://127.0.0.1:8000`).
 
 ```bash
 npm ci
@@ -66,7 +66,7 @@ from a floating menu button. **Ctrl+K** (or `/`) opens search over services, inc
 | | Investigations | `/investigations` | The Gemini workspace (see below). |
 | | Evidence | `/evidence` | The evidence explorer (see below). |
 | Experiment | Experiments | `/admin` | Fault-injection experiments, with explicit confirmation before anything starts. |
-| System | System health | `/system` | Every part TRACE depends on, checked live; anything unreachable is shown as unavailable. |
+| System | System health | `/system` | Every part ORBIT depends on, checked live; anything unreachable is shown as unavailable. |
 | | Architecture | `/architecture` | How a symptom becomes a verified diagnosis: each part, what it takes in and produces. |
 | | Evaluation | `/evaluations` | Measured evaluation results only, with the same injected faults, telemetry and model for every system compared. |
 | | Settings | `/settings` | Fixed at the bottom of the sidebar. |
@@ -87,7 +87,7 @@ interactive blue `#A8C7FA`, and a faint navy glow behind the welcome screen. Eve
   - expandable evidence cards that link to the original record
   - affected services
   - recommended next steps
-- **AI output versus telemetry.** AI-generated content and observed telemetry are labelled separately. TRACE's
+- **AI output versus telemetry.** AI-generated content and observed telemetry are labelled separately. ORBIT's
   verification of each factual claim is shown next to the hypothesis.
 - **States.** The thinking, error and retry states reflect the real investigation status. Nothing is simulated.
 - **History.** The history panel lists incidents, newest activity first. The prompts typed here are kept in this

@@ -1,4 +1,4 @@
-# TRACE observability stack (kind cluster `trace`)
+# ORBIT observability stack (kind cluster `trace`)
 
 All components live in namespace `observability`. Everything is applied with `kubectl` only.
 Nothing here modifies the Online Boutique manifests on disk (`microservices-demo/` is untouched);
@@ -40,10 +40,10 @@ Budget: about 0.7 GiB requested, about 2.2 GiB hard limit for the whole stack.
 
 ## Security: payment-data redaction
 Payment service logs full PANs and CVVs. Redaction happens inside the OTel Collector log pipeline
-**before the Loki exporter**, so Loki never stores them. The TRACE backend redacts again before any
+**before the Loki exporter**, so Loki never stores them. The ORBIT backend redacts again before any
 evidence is persisted or sent to Gemini (`backend/app/services/redaction.py`).
 Known limitation: the raw lines still exist in the kubelet's pod log files on the kind node
-(`/var/log/pods`) because the unmodified application writes them to stdout. That is outside Loki/TRACE and
+(`/var/log/pods`) because the unmodified application writes them to stdout. That is outside Loki/ORBIT and
 is called out in the README.
 
 ## Verified results (2026-12-06, real queries against the running cluster)
@@ -62,10 +62,10 @@ is called out in the README.
 * **Wrong service labels**: containers are named `server`/`main`, so `service_name` was meaningless. Fixed: derive from pod name.
 * **Node.js services do not propagate trace context** (currencyservice, paymentservice emit parentless root spans), so
   Jaeger's dependency graph has no checkout->payment, checkout->currency or frontend->currency edge. Spans exist; they just
-  do not join their callers. TRACE reports edges as *observed* / *not observed* and never flips `verified: true` wholesale.
+  do not join their callers. ORBIT reports edges as *observed* / *not observed* and never flips `verified: true` wholesale.
 * **cartservice, shippingservice, adservice have no tracing code in v0.10.7** -> traces from them are absent. Reported as SAMPLED/partial, not as "no failure".
 * **emailservice restarts at start-up** (liveness probe `timeout=1s`, `delay=0`, 200m CPU limit; tracing makes the Python start-up slower).
   Original pod also restarted once before any change. Settled at 4 restarts, none after. Probe left unmodified.
 * **Raw logs remain on the node**: the unmodified payment service writes card data to stdout; kubelet keeps those files
-  in `/var/log/pods` on the kind node. Redaction protects Loki, TRACE's DB and Gemini, not the node's own log files.
+  in `/var/log/pods` on the kind node. Redaction protects Loki, ORBIT's DB and Gemini, not the node's own log files.
 * Prometheus/Jaeger/Loki use `emptyDir`: **telemetry is lost if their pods restart** (accepted for a laptop prototype).

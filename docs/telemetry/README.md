@@ -1,6 +1,6 @@
 # Member 2 — Observability & Telemetry
 
-Goal: TRACE can see what happens inside Online Boutique, and can **prove** that real telemetry arrives.
+Goal: ORBIT can see what happens inside Online Boutique, and can **prove** that real telemetry arrives.
 Everything in this folder is additive: no file committed by Member 1 was modified. The one change that has to go into
 a Member 1 file (registering the API routes) is provided as a patch for them to apply: see [Integration](#integration-changes-needed-in-member-1-files).
 
