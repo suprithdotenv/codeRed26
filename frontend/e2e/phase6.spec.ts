@@ -92,8 +92,9 @@ test.describe("LIVE: lifecycle and load generator", () => {
     const id = (await apiJson("/incidents")).items[0].id as string;
     const lc = await apiJson(`/incidents/${id}/lifecycle`);
     await page.goto(`/incidents/${id}?tab=summary`); await settle(page);
-    await expect(page.getByTestId("lifecycle-stage")).toHaveCount(lc.stages.length);
-    for (const s of lc.stages) {
+    const shown = lc.stages.filter((s: { id: string }) => s.id !== "recovery_started" && s.id !== "recovery_verified");
+    await expect(page.getByTestId("lifecycle-stage")).toHaveCount(shown.length);
+    for (const s of shown) {
       const row = page.locator(`[data-testid=lifecycle-stage][data-stage=${s.id}]`);
       await expect(row).toHaveAttribute("data-state", s.state);
       if (s.at) await expect(row.getByTestId("stage-time")).toBeVisible(); else await expect(row.getByTestId("stage-time")).toHaveCount(0);

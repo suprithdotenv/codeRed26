@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { SeverityStatus, Tabs, Tag } from "@/components/ui/primitives";
 import { rolesFromInvestigation, SOURCE_LABEL, SOURCES } from "@/lib/graph";
 import { GeminiSparkle } from "@/components/ui/icons";
-import { useEvidenceSources, useFollowUp, useRecovery, useRemediations, useTopology } from "@/lib/hooks";
+import { useEvidenceSources, useFollowUp, useRemediations, useTopology } from "@/lib/hooks";
 import { classify } from "@/lib/remediation";
 import type { EvidenceItem, IncidentDetail, InvestigationView, SourceName } from "@/lib/types";
 import { cn, fmtTime } from "@/lib/utils";
@@ -102,7 +102,6 @@ export function InvestigationReport({ id, inc, inv, evidence, onFocusService, fo
   const topo = useTopology();
   const rem = useRemediations(id);
   const fu = useFollowUp(id);
-  const rec = useRecovery(id);
   const srcs = useEvidenceSources(id);
   const index = useMemo(() => new Map(evidence.map((e) => [e.evidence_id, e])), [evidence]);
   const ids = useMemo(() => new Set((topo.data?.nodes ?? []).map((n) => n.id)), [topo.data]);
@@ -383,17 +382,9 @@ export function InvestigationReport({ id, inc, inv, evidence, onFocusService, fo
                   <span className="ml-1.5 text-[12.5px] text-dim">{classify(r).label}</span></li>))}</ul>)}
             <a href="#engineer-review" className="mt-1 inline-block text-[13px] font-medium text-accent hover:underline">Open the engineer review</a></div>
         </div>
-        <p className="mt-3 text-[12.5px] text-dim">TRACE runs nothing on its own. Approval records your decision; applying it is a separate step (yours, or an explicit Execute if enabled); TRACE verifies recovery.</p>
+        <p className="mt-3 text-[12.5px] text-dim">TRACE runs nothing on its own. Approval records your decision; applying it is a separate step (yours, or an explicit Execute if enabled).</p>
       </Sec>
 
-      <Sec letter="I" title="Recovery verification criteria" testId="sec-recovery" hidden={!show("actions")}>
-        <p>Recovery counts as verified only when TRACE’s checks of live telemetry stay healthy for <b className="font-medium">{rec.data?.required ?? 3} consecutive checks</b>; approving or applying a change does not verify it.</p>
-        {rec.data && rec.data.latest.length > 0 ? (
-          <ul className="mt-2 grid gap-2 sm:grid-cols-2" data-testid="recovery-criteria">{rec.data.latest.map((g) => (
-            <li key={g.service + g.metric} className="rounded-lg bg-tint px-3 py-2 text-[13px]"><span className={cn("font-semibold", g.state === "healthy" ? "text-ok" : g.state === "unhealthy" ? "text-crit" : "text-dim")}>{g.label}</span> on {g.service}: {g.state}
-              <span className="block text-[12px] text-dim">{g.detail}</span></li>))}</ul>
-        ) : <p className="mt-2 text-muted" data-testid="recovery-criteria">The signals to be checked appear here once a recovery check has run. Until then recovery is {rec.data?.recovery_status.replace(/_/g, " ") ?? "not started"}.</p>}
-      </Sec>
       </>
       )}
     </article>

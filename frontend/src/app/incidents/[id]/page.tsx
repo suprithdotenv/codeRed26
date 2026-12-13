@@ -9,9 +9,9 @@ import { Lifecycle } from "@/components/domain/Lifecycle";
 import { InvestigationWorkspace } from "@/components/domain/investigation";
 import { CaseBand } from "@/components/domain/CaseBand";
 import { IncidentWorkflow } from "@/components/domain/IncidentWorkflow";
-import { DecisionPanel, RecoveryPanel, RemediationPanel } from "@/components/domain/response";
+import { DecisionPanel, RemediationPanel } from "@/components/domain/response";
 import { ActivityTag, Card, Empty, IncidentState, Notice, PageHead, Problem, Section, SeverityStatus, Skeleton, Tabs } from "@/components/ui/primitives";
-import { useAdminExperiments, useDecisions, useEvidence, useEvidenceSources, useIncident, useInvestigation, useRecovery, useRemediations, useTimeline } from "@/lib/hooks";
+import { useAdminExperiments, useDecisions, useEvidence, useEvidenceSources, useIncident, useInvestigation, useRemediations, useTimeline } from "@/lib/hooks";
 import { SOURCE_LABEL } from "@/lib/graph";
 import { isActive } from "@/lib/incident";
 import { sourceChipText, type Alert, type IncidentDetail } from "@/lib/types";
@@ -82,7 +82,6 @@ export default function IncidentPage({ params }: { params: Promise<{ id: string 
   const ev = useEvidence(id);
   const rem = useRemediations(id);
   const dec = useDecisions(id);
-  const rec = useRecovery(id);
   const exps = useAdminExperiments();
   const src = useEvidenceSources(id);
   const wantsInvestigation = sp.get("tab") === "investigation";
@@ -137,10 +136,9 @@ export default function IncidentPage({ params }: { params: Promise<{ id: string 
 
       <section id="engineer-review" aria-label="Engineer review" className="mb-6 scroll-mt-4 space-y-4" data-testid="engineer-review">
         <h2 className="text-[17px] font-semibold">Engineer review</h2>
-        <p className="-mt-2 text-[13.5px] text-muted">Gemini recommends; you decide; you apply; TRACE verifies recovery. Each step is recorded with who did it and when.</p>
+        <p className="-mt-2 text-[13.5px] text-muted">Gemini recommends; you decide; you apply. Each step is recorded with who did it and when.</p>
         <Section plain={false} title="Your decision on the diagnosis"><DecisionPanel id={id} current={i.engineer_decision} decisions={dec.data} hasDiagnosis={iv?.status === "completed"} /></Section>
         <Section plain={false} title="Recommended actions"><RemediationPanel id={id} items={rem.data} decided={decided} /></Section>
-        <Section plain={false} title="Recovery verification" hint="Checked against the normal range learned before the incident."><RecoveryPanel id={id} rec={rec.data} /></Section>
       </section>
 
       <Tabs label="Incident sections" value={tab} onChange={setTab} tabs={[
@@ -159,7 +157,6 @@ export default function IncidentPage({ params }: { params: Promise<{ id: string 
               <div><dt className="text-[13px] text-dim">Alerting service</dt><dd className="mt-1"><Link href={`/services?s=${i.service}`} className="text-[15px] font-medium hover:text-accent">{i.service}</Link></dd></div>
               <div><dt className="text-[13px] text-dim">Services downstream of it (from the call graph)</dt><dd className="mt-1 flex flex-wrap gap-1.5">{i.downstream_affected.length ? i.downstream_affected.map((s) => <Link key={s} href={`/services?s=${s}`} className="rounded-md bg-warn-soft px-2 py-0.5 text-[13px] text-warn hover:underline">{s}</Link>) : <span className="text-[14px] text-dim">None found</span>}</dd></div>
               <div><dt className="text-[13px] text-dim">Alerts · open for</dt><dd className="num mt-1 text-[14px]">{i.alert_count} · {span(i.first_detected_at, isActive(i) ? null : i.last_updated_at)}</dd></div>
-              <div><dt className="text-[13px] text-dim">Recovery</dt><dd className="mt-1 text-[14px] capitalize">{i.recovery_status.replace(/_/g, " ")}</dd></div>
             </dl>
             </Card>
             </div>

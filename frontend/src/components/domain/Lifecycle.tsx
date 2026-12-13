@@ -3,7 +3,7 @@ import { Check, CircleDashed, ShieldOff } from "lucide-react";
 import { Card, Problem, Skeleton } from "@/components/ui/primitives";
 import { useLifecycle } from "@/lib/hooks";
 import type { LifecycleStage, StageState } from "@/lib/types";
-import { cn, fmtTime } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 
 /** "15 s", "1 min 32 s". */
 export function fmtDur(s: number) {
@@ -44,30 +44,30 @@ function Stage({ x, anchor }: { x: LifecycleStage; anchor: string | null }) {
   );
 }
 
-/** Fault to verified recovery, with the real time of every stage. A stage with no time says why; nothing is estimated. */
+/** Fault to incident, with the real time of every stage. A stage with no time says why; nothing is estimated. */
 export function Lifecycle({ id }: { id: string }) {
   const q = useLifecycle(id);
   if (q.isError) return <Problem title="Could not load the lifecycle" error={q.error} />;
   if (!q.data) return <Card title="Lifecycle"><Skeleton className="h-72" /></Card>;
   const d = q.data;
-  const st = Object.fromEntries(d.stages.map((x) => [x.id, x]));
+  const stages = d.stages.filter((x) => x.id !== "recovery_started" && x.id !== "recovery_verified");
+  const st = Object.fromEntries(stages.map((x) => [x.id, x]));
   const key: [string, string][] = [["first_abnormal", "First abnormal metric"], ["alert_fired", "Prometheus alert fired"], ["alert_received", "Received by TRACE"], ["incident_created", "Incident created"]];
   const strip = key.filter(([k]) => st[k]?.since_start_s != null && st[k].since_start_s! >= 0 && st[k].at);
   const i = d.intervals;
   return (
-    <Card title="Lifecycle: from fault to recovery" hint="UTC. Every time is recorded by TRACE or computed from Prometheus data. A stage without a time says why." label="Incident lifecycle">
+    <Card title="Lifecycle" hint="UTC. Every time is recorded by TRACE or computed from Prometheus data. A stage without a time says why." label="Incident lifecycle">
       {strip.length > 0 && (
         <ul className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Key timings" data-testid="lifecycle-strip">
           {strip.map(([k, label]) => <li key={k} className="rounded-xl bg-tint px-3.5 py-2.5"><div className="num text-[18px] font-bold leading-tight">+{fmtDur(st[k].since_start_s!)}</div><div className="text-[12px] text-muted">{label}</div></li>)}
         </ul>
       )}
       <ol className="relative before:absolute before:bottom-3 before:left-[13px] before:top-3 before:w-px before:bg-line" aria-label="Lifecycle stages">
-        {d.stages.map((x) => <Stage key={x.id} x={x} anchor={d.anchor} />)}
+        {stages.map((x) => <Stage key={x.id} x={x} anchor={d.anchor} />)}
       </ol>
       <p className="t-meta mt-5 border-t border-line pt-3" data-testid="lifecycle-intervals">
         Where the time goes: Prometheus scrapes every {i.scrape_interval_s ?? "?"} s and evaluates its alert rules every {i.evaluation_interval_s ?? "?"} s; error rate is a {i.rate_window_s} s rate, so it needs failed requests to build up
         (the rule also needs at least 3 failed calls in that minute, so a service that receives few requests takes longer); TRACE asks Prometheus for firing alerts every {i.worker_alert_poll_s} s and runs its statistical checks every {i.worker_poll_s} s. No delay is added on purpose.
-        Recovery is never assumed: an approved action is applied (by an engineer, or by TRACE only if an engineer explicitly executed it), then TRACE verifies it from telemetry. Generated {fmtTime(d.generated_at)}.
       </p>
     </Card>
   );

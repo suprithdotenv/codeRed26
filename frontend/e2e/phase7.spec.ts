@@ -211,7 +211,7 @@ test.describe("LIVE: incident page investigation workspace", () => {
     await expect(page.getByTestId("inv-root-cause")).toContainText(/Hypothesis, not confirmed|Confirmed by an engineer|Cause not established|Inconclusive|Contradicted by evidence/);
     await expect(page.getByTestId("impact")).toBeVisible();
     await expect(page.getByTestId("report-headline")).toHaveText(top.cause);
-    for (const t of ["sec-summary", "inv-root-cause", "sec-evidence", "sec-propagation", "impact", "sec-alternatives", "sec-gaps", "sec-actions", "sec-recovery"]) await expect(page.getByTestId(t)).toBeVisible();
+    for (const t of ["sec-summary", "inv-root-cause", "sec-evidence", "sec-propagation", "impact", "sec-alternatives", "sec-gaps", "sec-actions"]) await expect(page.getByTestId(t)).toBeVisible();
     await expect(page.getByTestId("at-a-glance")).toContainText("What happened");
     await expect(page.getByTestId("report-rounds")).toContainText(`of 3`);
     const ev = (await apiJson(`/incidents/${done!.id}/evidence`)).evidence as any[];
