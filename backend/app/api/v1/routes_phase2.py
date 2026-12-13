@@ -560,8 +560,8 @@ def remediation_decision(incident_id: str, rid: int, body: RemediationDecision, 
     if r.status != "proposed":
         raise HTTPException(409, f"remediation is already {r.status}")
     if body.decision == "approve":
-        if r.safety_verdict != "allowed":
-            raise HTTPException(422, "a remediation that failed the safety gate cannot be approved")
+        if r.safety_verdict not in ("allowed", "advisory"):      # advisory = guidance with no command: nothing for the gate to check, and nothing TRACE can run
+            raise HTTPException(422, "this command failed the safety gate (" + "; ".join(r.safety_reasons or ["see the safety checks"]) + "), so it cannot be approved")
         if inc.engineer_decision not in ("confirm", "correct"):
             raise HTTPException(409, "review the diagnosis first: confirm or correct it before approving a fix")
     if body.decision in ("reject", "block") and not (body.note or "").strip() and body.decision == "reject":

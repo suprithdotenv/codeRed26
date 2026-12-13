@@ -850,3 +850,24 @@ def test_a_recommendation_without_a_command_is_advice_not_blocked_and_a_fallback
     finally:
         db.close()
     assert client.post(f"/api/v1/incidents/{iid}/remediations/suggest").status_code == 200
+
+
+def test_guidance_can_be_approved_but_a_command_that_failed_the_gate_cannot(client):
+    from app.db.models import Incident
+    from app.core.config import get_settings
+    from app.services import investigation as inv
+    from app.services.topology import get_topology
+    iid = post(client, "paymentservice", "pods_unready", current_value=1, trigger="critical_rule")["incident_id"]
+    client.post(f"/api/v1/incidents/{iid}/decision", json={"decision": "confirm"})
+    db = SessionLocal()
+    try:
+        inc = db.get(Incident, iid)
+        adv = inv.propose_remediation(db, get_settings(), inc, get_topology(), action="Review the probe settings", rationale="r", command=None, risks=[], expected_outcome="e", source="gemini", evidence=[])
+        bad = inv.propose_remediation(db, get_settings(), inc, get_topology(), action="Delete it", rationale="r", command="kubectl delete deployment/paymentservice", risks=[], expected_outcome="e", source="gemini", evidence=[])
+        adv_id, bad_id = adv.id, bad.id
+        assert bad.status == "blocked"
+    finally:
+        db.close()
+    assert client.post(f"/api/v1/incidents/{iid}/remediations/{adv_id}/decision", json={"decision": "approve"}).status_code == 200
+    r = client.post(f"/api/v1/incidents/{iid}/remediations/{bad_id}/decision", json={"decision": "approve"})
+    assert r.status_code in (409, 422)                                  # blocked recommendations are never approvable
