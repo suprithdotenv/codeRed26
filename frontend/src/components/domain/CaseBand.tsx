@@ -15,7 +15,7 @@ export interface CaseStage { id: string; label: string; state: CaseState; note: 
 
 /** The six stages of a case. Every state and every sentence comes from something the backend reports; none is a timer or a guess.
  *  Investigation, decision, application and recovery are separate stages on purpose: a recommendation being approved does not mean it was applied,
- *  and healthy telemetry does not mean TRACE (or anyone) applied it. */
+ *  and healthy telemetry does not mean ORBIT (or anyone) applied it. */
 export function caseStages(i: IncidentDetail, iv: InvestigationView | undefined, d: {
   records: number; sourcesWithData: number; sourcesFailed: string[]; rem: { status: string; source: string; id: number }[]; recovery: { status: string; healthy: number; required: number };
   followUp: { pending: number; used: number; max: number; hold: string | null | undefined; canContinue: boolean };
@@ -55,7 +55,7 @@ export function caseStages(i: IncidentDetail, iv: InvestigationView | undefined,
   out.push(dec);
 
   const applied = rem.find((r) => r.status === "applied");
-  out.push(applied ? { id: "applied", label: "Applied", state: "done", note: "You recorded that you applied it. TRACE did not run it and cannot see it" }
+  out.push(applied ? { id: "applied", label: "Applied", state: "done", note: "You recorded that you applied it. ORBIT did not run it and cannot see it" }
     : approved ? { id: "applied", label: "Applied", state: "current", note: "Approved, not applied. Apply it yourself, then mark it applied" }
       : rejected || i.engineer_decision === "reject" ? { id: "applied", label: "Applied", state: "skipped", note: "Nothing to apply" }
         : { id: "applied", label: "Applied", state: "pending", note: "Nothing has been applied" });
@@ -63,7 +63,7 @@ export function caseStages(i: IncidentDetail, iv: InvestigationView | undefined,
   const rec = d.recovery;
   out.push(rec.status === "recovered"
     ? { id: "recovery", label: "Recovery verified", state: "done", caveat: !applied,
-      note: applied ? `Telemetry stayed healthy for ${rec.healthy} checks after your change` : "Telemetry is healthy, but no applied change was recorded in TRACE, so this is not credited to a fix" }
+      note: applied ? `Telemetry stayed healthy for ${rec.healthy} checks after your change` : "Telemetry is healthy, but no applied change was recorded in ORBIT, so this is not credited to a fix" }
     : rec.status === "monitoring" ? { id: "recovery", label: "Recovery verified", state: "current", note: `${rec.healthy} of ${rec.required} healthy checks so far${applied ? "" : "; no applied change has been recorded"}` }
       : { id: "recovery", label: "Recovery verified", state: "pending", note: "Needs consecutive healthy telemetry checks" });
   const resolved = i.status === "resolved";

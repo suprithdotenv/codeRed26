@@ -240,7 +240,7 @@ export function FollowUpPanel({ id, inv }: { id: string; inv: InvestigationView 
       </Card>
 
       <Dialog open={confirm} onClose={() => setConfirm(false)} title="Fetch the requested evidence?" testId="fetch-dialog">
-        <p className="text-[13.5px] text-muted">TRACE will run exactly these read-only queries, store the results under new evidence IDs, and send them to Gemini together with its earlier conclusions. Round {used + 1} of {f.max_rounds}.</p>
+        <p className="text-[13.5px] text-muted">ORBIT will run exactly these read-only queries, store the results under new evidence IDs, and send them to Gemini together with its earlier conclusions. Round {used + 1} of {f.max_rounds}.</p>
         <ul className="mt-3 space-y-1.5 text-[13.5px]" data-testid="fetch-plan">{f.pending.map((p, i) => <li key={i} className="rounded bg-tint px-3 py-2"><b className="font-medium">{what(p)}</b> · {p.service}<span className="block text-[12.5px] text-dim num">{win(f.window)}</span></li>)}</ul>
         <div className="mt-4 flex justify-end gap-2">
           <button className="btn btn-secondary" onClick={() => setConfirm(false)}>Cancel</button>
@@ -268,7 +268,7 @@ export function ManualRequest({ id, f, open, onClose, onDone }: { id: string; f:
   const submit = () => send.mutate(undefined, { onSuccess: () => { qc.setQueryData<InvestigationView>(["investigation", id], (p) => (p ? { ...p, in_progress: true } : p)); onClose(); onDone?.(); } });
   return (
     <Dialog open={open} onClose={onClose} title="Request more evidence" testId="manual-dialog" wide>
-      <p className="text-[13.5px] text-muted">Ask TRACE for telemetry Gemini did not request. The backend checks the request, retrieves real records, gives them evidence IDs, and Gemini then re-evaluates its conclusion. Round {f.rounds_used + 1} of {f.max_rounds}.</p>
+      <p className="text-[13.5px] text-muted">Ask ORBIT for telemetry Gemini did not request. The backend checks the request, retrieves real records, gives them evidence IDs, and Gemini then re-evaluates its conclusion. Round {f.rounds_used + 1} of {f.max_rounds}.</p>
       <fieldset className="mt-3"><legend className="field-label">Telemetry source</legend>
         <div className="mt-1 flex flex-wrap gap-2" role="radiogroup" aria-label="Telemetry source">{SOURCES.map((s) => (
           <button key={s} type="button" role="radio" aria-checked={source === s} onClick={() => setSource(s)} data-testid={`mr-source-${s}`}

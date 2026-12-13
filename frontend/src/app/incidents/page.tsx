@@ -109,7 +109,7 @@ export default function IncidentsPage() {
 
         {error ? <div className="p-4"><Problem error={error} /></div> : isLoading ? <div className="p-4"><Skeleton className="h-64" /></div> : !items.length ? (
           <div className="px-4"><Empty icon={ShieldCheck} title={filtered ? "No incidents match" : scope === "active" ? "No active incidents" : "No incidents here"}>
-            {filtered ? "Try a different search or clear the filters." : scope === "active" ? "Nothing is open. An empty list says no incident was opened. It says nothing about services TRACE does not monitor." : "Nothing matches this view."}</Empty></div>
+            {filtered ? "Try a different search or clear the filters." : scope === "active" ? "Nothing is open. An empty list says no incident was opened. It says nothing about services ORBIT does not monitor." : "Nothing matches this view."}</Empty></div>
         ) : (
           <>
             <div className="hidden overflow-x-auto p-3 lg:block">

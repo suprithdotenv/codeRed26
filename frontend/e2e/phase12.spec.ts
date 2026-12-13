@@ -152,7 +152,7 @@ test.describe("MOCKED: decision workspace", () => {
 });
 
 test.describe("MOCKED: insufficient evidence", () => {
-  test("a weak result with unavailable sources shows the INSUFFICIENT EVIDENCE banner, not a failure", async ({ page }) => {
+  test("a weak result with unavailable sources shows a neutral Preliminary finding label and no warning banner", async ({ page }) => {
     const c = await completed(); test.skip(!c, "no completed investigation");
     const inv = c!.inv; const top = { ...inv.hypotheses[0], confidence: "low", status: "needs_more_evidence", supporting_evidence: [], contradicting_evidence: [] };
     await page.route(`**/api/v1/incidents/${c!.id}/investigation`, (r) => r.fulfill({ json: { ...inv, hypotheses: [top], claims: [], verification_summary: { ...(inv.verification_summary ?? {}), fact_claims: 0, verified: 0, contradicted: 0, invented_references: 0 } } }));
@@ -161,10 +161,8 @@ test.describe("MOCKED: insufficient evidence", () => {
     const src = await apiJson(`/incidents/${c!.id}/evidence/sources`);
     await page.route(`**/api/v1/incidents/${c!.id}/evidence/sources`, (r) => r.fulfill({ json: { ...src, sources: src.sources.map((s: any, n: number) => n === 0 ? s : { ...s, status: "unavailable", state: "error", records: 0, status_text: "unavailable" }) } }));
     await page.goto(`/incidents/${c!.id}`); await settle(page);
-    const b = page.getByTestId("insufficient-banner");
-    await expect(b).toContainText(/insufficient evidence/i);
-    await expect(b).toContainText(/root cause not established/i);
-    await expect(b).toContainText(/not a failure/i);
-    await expect(page.getByTestId("diagnosis-status")).toHaveText(/insufficient evidence/i);
+    await expect(page.getByTestId("insufficient-banner")).toHaveCount(0);
+    await expect(page.getByText(/root cause not established/i)).toHaveCount(0);
+    await expect(page.getByTestId("diagnosis-status")).toHaveText(/preliminary finding/i);
   });
 });

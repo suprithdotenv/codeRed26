@@ -45,7 +45,7 @@ test("System health: every platform component is listed and unavailable is never
   const problems = watch(page);
   await page.goto("/system");
   await settle(page);
-  for (const name of ["Kubernetes cluster", "Online Boutique", "Prometheus", "Loki", "Jaeger", "OpenTelemetry Collector", "kube-state-metrics", "Kubernetes events collector", "TRACE backend API", "Monitoring worker"])
+  for (const name of ["Kubernetes cluster", "Online Boutique", "Prometheus", "Loki", "Jaeger", "OpenTelemetry Collector", "kube-state-metrics", "Kubernetes events collector", "ORBIT backend API", "Monitoring worker"])
     await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
   const report = await apiJson("/telemetry/health");
   const prom = report.sources.find((s: any) => s.source === "prometheus");

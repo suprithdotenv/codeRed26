@@ -30,7 +30,7 @@ export function Welcome({ onPick, available, model }: { onPick: (s: Suggestion) 
   return (
     <div className="mx-auto w-full max-w-[860px] text-center" data-testid="welcome">
       <span className="inline-flex items-center gap-2 rounded-full border border-[#35363A] bg-[#1E1F20] px-3 py-1 text-[12.5px] text-muted">
-        <GeminiSparkle className="size-3.5 text-ai" />TRACE AI{available === false ? " · model not configured" : model ? ` · ${model}` : ""}
+        <GeminiSparkle className="size-3.5 text-ai" />ORBIT AI{available === false ? " · model not configured" : model ? ` · ${model}` : ""}
       </span>
       <h1 className="g-text-ai mt-5 text-[40px] font-semibold leading-tight tracking-tight sm:text-[48px]">Let&apos;s investigate.</h1>
       <p className="mx-auto mt-3 max-w-[560px] text-[16px] leading-relaxed text-muted">Understand incidents, trace failures, and uncover root causes with evidence-backed AI analysis.</p>

@@ -10,7 +10,7 @@ export function LoadGenCard() {
   const l = d?.locust, p = d?.observed_by_prometheus;
   return (
     <Card title="Traffic generator" hint="Scripted shoppers that keep the demo store busy. This is simulated traffic, not real people." label="Load generator status">
-      {q.isError ? <p className="text-[14px] text-dim">Unavailable: the TRACE API could not report the load generator.</p> : !d ? <Skeleton className="h-40" /> : (
+      {q.isError ? <p className="text-[14px] text-dim">Unavailable: the ORBIT API could not report the load generator.</p> : !d ? <Skeleton className="h-40" /> : (
         <div className="space-y-4" data-testid="loadgen">
           <p className="flex flex-wrap items-center gap-2 text-[14px]">
             <Status tone={d.state === "running" ? "ok" : d.state === "not_running" ? "crit" : "neutral"} pulse={d.state === "running"}>{d.state === "running" ? "Running" : d.state === "not_running" ? "Not running" : "Cannot be inspected"}</Status>
@@ -41,7 +41,7 @@ export function LoadGenCard() {
             </p>
           )}
           {d.errors.length > 0 && <ul className="space-y-1 text-[13px] text-warn">{d.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
-          <p className="t-meta">Checked {ago(d.checked_at)}. Read-only: TRACE does not change the workload.</p>
+          <p className="t-meta">Checked {ago(d.checked_at)}. Read-only: ORBIT does not change the workload.</p>
         </div>
       )}
     </Card>

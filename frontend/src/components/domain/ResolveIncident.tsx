@@ -7,7 +7,7 @@ import { api, ApiError } from "@/lib/api";
 
 const KEYS = ["incident", "incidents", "investigation", "evidence", "evidence-sources", "lifecycle", "timeline", "rem", "decisions", "recovery", "follow-up", "executions", "overview", "topology"];
 
-/** The engineer's explicit close of an incident whose recovery TRACE has verified. A written reason is required and kept in the audit trail.
+/** The engineer's explicit close of an incident whose recovery ORBIT has verified. A written reason is required and kept in the audit trail.
  *  `onResolved(refresh)` lets a caller (the Overview) play an exit animation first; `refresh` then reloads the data. Without it, data reloads at once. */
 export function ResolveIncident({ id, onResolved, className = "btn btn-primary", label = "Mark as Resolved", title, defaultNote = "" }: { id: string; onResolved?: (refresh: () => void) => void; className?: string; label?: string; title?: string; defaultNote?: string }) {
   const qc = useQueryClient();
@@ -23,7 +23,7 @@ export function ResolveIncident({ id, onResolved, className = "btn btn-primary",
     <>
       <button type="button" className={className} onClick={() => setOpen(true)} data-testid="mark-resolved"><CheckCircle2 className="size-4" />{label}</button>
       <Dialog open={open} onClose={() => setOpen(false)} title={title ?? `Mark ${id} as resolved?`} testId="resolve-dialog">
-        <p className="text-[13.5px] text-muted">TRACE has verified recovery from live telemetry. Resolving closes the incident and removes it from the active Overview. Its evidence, Gemini report, decisions, executions and recovery checks stay in the incident history.</p>
+        <p className="text-[13.5px] text-muted">ORBIT has verified recovery from live telemetry. Resolving closes the incident and removes it from the active Overview. Its evidence, Gemini report, decisions, executions and recovery checks stay in the incident history.</p>
         <label className="mt-3 block"><span className="field-label">Resolution note (required, kept in the audit trail)</span>
           <textarea className="input min-h-20" value={note} onChange={(e) => setNote(e.target.value)} data-testid="resolve-note" /></label>
         {err && <p role="alert" className="mt-2 text-[13px] text-crit" data-testid="resolve-error">{err}</p>}

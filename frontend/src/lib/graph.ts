@@ -249,7 +249,7 @@ const blank = (phase: MapPhase, warning: string | null = null): MapRoles => ({ p
 /** The ONLY source of cause highlighting on a map. It returns marks only when ALL of these hold:
  *   1. the result is for the incident being shown (a result for another incident is never used, not even as a fallback);
  *   2. the investigation is completed (running, failed and not-started give nothing);
- *   3. it passed TRACE's own evidence checks: no invented evidence IDs, and no contradicted claim on the top hypothesis;
+ *   3. it passed ORBIT's own evidence checks: no invented evidence IDs, and no contradicted claim on the top hypothesis;
  *   4. the named origin exists in the real topology. Affected services that do not exist are dropped, with a warning.
  *  An alert, a Prometheus label or the incident's alerting service never reaches this function, so they cannot mark a cause. */
 export function rolesFromInvestigation(inv: InvestigationLike | undefined, ids: Set<string>, incidentId: string | null): MapRoles {
@@ -261,7 +261,7 @@ export function rolesFromInvestigation(inv: InvestigationLike | undefined, ids: 
   const top = inv.hypotheses[0];
   if (!top) return blank("none");
   if ((inv.verification_summary?.invented_references ?? 0) > 0) return blank("rejected", "Gemini cited evidence that does not exist in the stored records, so its findings are not drawn on the map.");
-  if (inv.claims.some((c) => c.hypothesis_rank === top.rank && c.outcome === "CONTRADICTED")) return blank("rejected", "TRACE's checks found a claim in Gemini's top hypothesis contradicted by the stored evidence, so its findings are not drawn on the map.");
+  if (inv.claims.some((c) => c.hypothesis_rank === top.rank && c.outcome === "CONTRADICTED")) return blank("rejected", "ORBIT's checks found a claim in Gemini's top hypothesis contradicted by the stored evidence, so its findings are not drawn on the map.");
   if (!top.service) return { ...blank("completed"), note: "Gemini did not name a service as the cause." };
   if (!ids.has(top.service)) return blank("rejected", `Gemini named “${top.service}”, which is not a service in the real topology, so its findings are not drawn on the map.`);
   const claimed = (top.affected_services ?? []).filter((x) => x !== top.service);

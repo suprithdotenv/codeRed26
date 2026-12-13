@@ -154,7 +154,7 @@ test.describe("MOCKED: remediation approval workspace", () => {
     await expect(c.getByTestId("rem-stages").locator("li")).toHaveCount(5);
   });
 
-  test("approval needs an explicit confirmation that states TRACE will not run it", async ({ page }) => {
+  test("approval needs an explicit confirmation that states ORBIT will not run it", async ({ page }) => {
     const posts = await open(page);
     await page.getByTestId("rem-approve").click();
     expect(posts).toHaveLength(0);                                              // clicking Approve only opens the confirmation

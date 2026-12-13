@@ -17,7 +17,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     res = await fetch(`/api/v1${path}`, { ...init, headers: { "Content-Type": "application/json", ...init?.headers } });
   } catch {
-    throw new ApiError(0, "TRACE backend is unreachable");
+    throw new ApiError(0, "ORBIT backend is unreachable");
   }
   if (!res.ok) {
     let detail = res.statusText;

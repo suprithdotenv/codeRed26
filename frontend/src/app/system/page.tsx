@@ -57,7 +57,7 @@ export default function SystemPage() {
     { name: "OpenTelemetry Collector", role: "receives and routes telemetry", state: fromSource(src("otel-collector")?.state), summary: summary(src("otel-collector")), endpoint: src("otel-collector")?.endpoint, source: src("otel-collector") },
     { name: "kube-state-metrics", role: "pod and deployment state", state: ksm.state, summary: ksm.text },
     { name: "Kubernetes events collector", role: "cluster events into Loki", state: fromSource(src("k8s-events")?.state), summary: summary(src("k8s-events")), endpoint: src("k8s-events")?.endpoint, source: src("k8s-events") },
-    { name: "TRACE backend API", role: "FastAPI · /api/v1", state: apiState, summary: apiH.data ? `Answering. Last reply ${fmtTime(apiH.data.time)} UTC.` : apiH.isError ? "Not answering. Every page depends on it." : "Checking…" },
+    { name: "ORBIT backend API", role: "FastAPI · /api/v1", state: apiState, summary: apiH.data ? `Answering. Last reply ${fmtTime(apiH.data.time)}.` : apiH.isError ? "Not answering. Every page depends on it." : "Checking…" },
     { name: "Monitoring worker", role: `detection every ${worker?.interval_seconds ?? 30} s`, state: workerState, summary: !worker ? "Checking…" : worker.state === "running" ? `Last successful check ${ago(worker.last_success_at)}.` : worker.state === "stale" ? `Stopped reporting. Last success ${ago(worker.last_success_at)}${worker.last_error ? `: ${worker.last_error}` : ""}.` : "Has never reported. Start it with python -m app.worker; until then nothing new is detected." },
   ];
   const counts = (["ok", "partial", "nodata", "error", "unknown"] as CompState[]).map((s) => ({ s, n: comps.filter((c) => c.state === s).length }));
@@ -66,7 +66,7 @@ export default function SystemPage() {
 
   return (
     <>
-      <PageHead title="System health" lede="Every part TRACE depends on, checked live. A component that cannot be reached is shown as unavailable, never as healthy."
+      <PageHead title="System health" lede="Every part ORBIT depends on, checked live. A component that cannot be reached is shown as unavailable, never as healthy."
         meta={th.data ? `Telemetry report generated ${fmtTime(th.data.generated_at, true)}` : undefined}
         actions={<button onClick={refresh} disabled={refreshing} className="btn btn-secondary"><RefreshCw className={cn("size-4", refreshing && "animate-spin")} />{refreshing ? "Re-checking…" : "Re-check now"}</button>} />
       {refreshError != null && <div className="mb-4"><Problem title="The re-check failed" error={refreshError} /></div>}

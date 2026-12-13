@@ -4,7 +4,7 @@ import { settle } from "./helpers";
 // The desktop sidebar: icons only -> category names -> one category open. Below lg the drawer is the navigation instead.
 const CATEGORIES: [string, [string, RegExp][]][] = [
   ["Observe", [["Overview", /\/$/],["Services", /\/services$/], ["Monitoring", /\/monitoring$/]]],
-  ["Investigate", [["Incidents", /\/incidents$/], ["Investigations", /\/investigations$/], ["Evidence", /\/evidence$/]]],
+  ["Investigate", [["Incidents", /\/incidents$/], ["Evidence", /\/evidence$/]]],
   ["System", [["System health", /\/system$/], ["Architecture", /\/architecture$/], ["Evaluation", /\/evaluations$/]]],
 ];
 const sidebar = (page: Page) => page.getByRole("complementary", { name: "Sidebar" });
@@ -21,7 +21,7 @@ test("loads as icons only: three categories, the Experiments workspace and Setti
   expect(await width(page)).toBeLessThanOrEqual(84);
   for (const name of ["Observe", "Investigate", "System", "Experiments", "Settings"]) await expect(sb.getByRole("button", { name }).or(sb.getByRole("link", { name }))).toBeVisible();
   for (const name of ["Overview", "Services", "Monitoring", "Incidents", "Evidence"]) await expect(sb.getByRole("link", { name, exact: true })).toHaveCount(0);
-  await expect(sb.getByText("TRACE")).toHaveCount(0);
+  await expect(sb.getByText("ORBIT")).toHaveCount(0);
   // tooltips name the icons
   await sb.getByRole("button", { name: "Investigate" }).hover();
   const tip = sb.getByRole("tooltip", { name: "Investigate" });

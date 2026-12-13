@@ -7,7 +7,7 @@ import { Empty, Notice, Problem, Skeleton } from "@/components/ui/primitives";
 import { useExplorerLogs } from "@/lib/hooks";
 import type { LogRecord } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { CopyButton, Explainer, QueryDetails, pretty, serviceColor, utc } from "./shared";
+import { CopyButton, Explainer, QueryDetails, pretty, serviceColor, ist } from "./shared";
 
 export const LEVEL_STYLE: Record<string, { label: string; badge: string; bar: string }> = {
   error: { label: "ERROR", badge: "bg-crit-soft text-crit", bar: "#f87171" },
@@ -33,7 +33,7 @@ export function LogsView({ service, level, q, minutes, start, end, live, onChang
   const d = logs.data;
   const [open, setOpen] = useState<string | null>(null);
   const lv = d?.stats.levels ?? {};
-  const histo = (d?.stats.histogram ?? []).map((h) => ({ ...h, label: utc(h.t).slice(0, 5) }));
+  const histo = (d?.stats.histogram ?? []).map((h) => ({ ...h, label: ist(h.t).slice(0, 5) }));
 
   return (
     <div className="space-y-5">
@@ -75,7 +75,7 @@ export function LogsView({ service, level, q, minutes, start, end, live, onChang
               <BarChart data={histo} margin={{ top: 4, right: 4, bottom: 0, left: 0 }} barCategoryGap={1}>
                 <XAxis dataKey="label" tickLine={false} axisLine={false} minTickGap={40} tick={{ fill: "#8b9097", fontSize: 10.5 }} />
                 <YAxis tickLine={false} axisLine={false} width={44} tick={{ fill: "#8b9097", fontSize: 10.5 }} />
-                <Tooltip cursor={{ fill: "#ffffff10" }} contentStyle={{ background: "#1e1f20", border: "1px solid #3a3c40", borderRadius: 8, fontSize: 12.5, color: "#e8eaed" }} labelFormatter={(l) => `${l} UTC`} />
+                <Tooltip cursor={{ fill: "#ffffff10" }} contentStyle={{ background: "#1e1f20", border: "1px solid #3a3c40", borderRadius: 8, fontSize: 12.5, color: "#e8eaed" }} labelFormatter={(l) => `${l} IST`} />
                 {[...ORDER].reverse().map((l) => <Bar key={l} dataKey={l} stackId="a" fill={LEVEL_STYLE[l].bar} name={LEVEL_STYLE[l].label.toLowerCase()} isAnimationActive={false} />)}
               </BarChart>
             </ResponsiveContainer>
@@ -87,7 +87,7 @@ export function LogsView({ service, level, q, minutes, start, end, live, onChang
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3">
           <h2 className="text-[15px] font-semibold">Log records</h2>
           <span className="text-[12.5px] text-muted" data-testid="log-count">
-            {d ? `${d.records.length} shown${d.stats.total != null ? ` of ${d.stats.total.toLocaleString("en")} in the window` : ""} · newest first · ${utc(d.start)}–${utc(d.end)} UTC` : "Loading…"}
+            {d ? `${d.records.length} shown${d.stats.total != null ? ` of ${d.stats.total.toLocaleString("en")} in the window` : ""} · newest first · ${ist(d.start)}–${ist(d.end)} IST` : "Loading…"}
           </span>
         </div>
         {logs.error ? <div className="p-5"><Problem title="Could not load logs" error={logs.error} /></div>
@@ -122,7 +122,7 @@ function LogRow({ r, open, onToggle, hrefFor }: { r: LogRecord; open: boolean; o
   return (
     <li data-testid="log-row" data-level={r.level ?? "unknown"} className={cn(open && "bg-tint/60")}>
       <button onClick={onToggle} aria-expanded={open} className="grid w-full grid-cols-[auto_auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 px-5 py-2 text-left hover:bg-hover sm:grid-cols-[96px_74px_150px_minmax(0,1fr)_auto]">
-        <time dateTime={r.ts} className="id pt-0.5 text-[12px] text-muted" title={r.ts}>{utc(r.ts, true)}</time>
+        <time dateTime={r.ts} className="id pt-0.5 text-[12px] text-muted" title={r.ts}>{ist(r.ts, true)}</time>
         <span className={cn("mt-0.5 inline-flex h-5 items-center justify-center rounded px-1.5 text-[10.5px] font-bold tracking-wide", st.badge)} data-testid="level-badge">{st.label}</span>
         <span className="hidden items-center gap-1.5 pt-0.5 text-[12.5px] sm:flex"><span className="size-2 shrink-0 rounded-full" style={{ background: serviceColor(r.service ?? "") }} /><span className="truncate">{r.service ?? "unknown"}</span></span>
         <span className="col-span-3 min-w-0 break-words text-[13px] leading-snug sm:col-span-1">{r.message.length > 260 && !open ? `${r.message.slice(0, 260)}…` : r.message}</span>
@@ -146,7 +146,7 @@ function LogRow({ r, open, onToggle, hrefFor }: { r: LogRecord; open: boolean; o
                 <Link className="text-accent hover:underline" href={hrefFor("metrics", { service: r.service })}>Metrics for {r.service}</Link>
               </>}
             </div>
-            <p className="mt-1 text-[12px] text-dim">{pretty(r.service)} · pod {r.pod} · {r.ts}</p>
+            <p className="mt-1 text-[12px] text-dim">{pretty(r.service)} · pod {r.pod} · {ist(r.ts, true)} IST</p>
           </div>
         </div>
       )}

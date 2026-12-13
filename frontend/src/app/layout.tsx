@@ -9,7 +9,7 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jbmono" });
 
 export const metadata: Metadata = {
-  title: "TRACE: evidence-grounded incident investigation",
+  title: "ORBIT: evidence-grounded incident investigation",
   description: "Detect, investigate and verify microservice incidents against original telemetry.",
 };
 

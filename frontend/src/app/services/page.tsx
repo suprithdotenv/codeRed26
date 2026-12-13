@@ -123,7 +123,7 @@ export default function ServicesPage() {
 
   return (
     <>
-      <PageHead title="Services" lede={data ? `${nodes.length} services in ${data.application}. Health follows incidents that are still receiving alerts, and a service without telemetry is shown as unknown, never as healthy.` : "Every service TRACE watches, and how they depend on each other."}
+      <PageHead title="Services" lede={data ? `${nodes.length} services in ${data.application}. Health follows incidents that are still receiving alerts, and a service without telemetry is shown as unknown, never as healthy.` : "Every service ORBIT watches, and how they depend on each other."}
         actions={<Segmented label="View" value={view} onChange={(v) => go(v === "pie" ? { view: null, health: null } : { view: v })} options={[{ id: "pie", label: "Pie" }, { id: "list", label: "List" }]} />} />
 
       {error ? <Problem title="Could not load the services" error={error} /> : (

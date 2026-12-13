@@ -35,7 +35,7 @@ export function InjectionProgressView({ p, pending = false, onClose, compact = f
   const stages = p?.stages ?? [
     { id: "prepare", label: "Preparing experiment", state: "current" }, { id: "inject", label: "Injecting fault into the selected service", state: "pending" },
     { id: "telemetry", label: "Waiting for telemetry", state: "pending" }, { id: "alert", label: "Detecting the alert", state: "pending" },
-    { id: "incident", label: "Creating or updating the TRACE incident", state: "pending" }, { id: "publish", label: "Publishing the live incident update", state: "pending" },
+    { id: "incident", label: "Creating or updating the ORBIT incident", state: "pending" }, { id: "publish", label: "Publishing the live incident update", state: "pending" },
   ] as InjectionProgress["stages"];
   const done = stages.filter((s) => s.state === "done").length;
   const tone = p?.outcome === "failed" || p?.outcome === "no_detection" ? "crit" : p?.outcome === "detected" ? "ok" : "accent";
@@ -66,7 +66,7 @@ export function InjectionProgressView({ p, pending = false, onClose, compact = f
         ))}
       </ol>
       {p?.outcome === "running" && p.waiting_for_alert_s != null && p.waiting_for_alert_s > 20 && !p.incident && (
-        <p className="mx-5 mb-4 rounded-lg bg-tint px-3.5 py-2.5 text-[13.5px] text-muted" data-testid="inject-waiting">Fault applied {mmss(p.waiting_for_alert_s)} ago. Waiting for a real alert: TRACE’s rules need the condition to hold before they fire, and nothing is shown as detected until one does.</p>
+        <p className="mx-5 mb-4 rounded-lg bg-tint px-3.5 py-2.5 text-[13.5px] text-muted" data-testid="inject-waiting">Fault applied {mmss(p.waiting_for_alert_s)} ago. Waiting for a real alert: ORBIT’s rules need the condition to hold before they fire, and nothing is shown as detected until one does.</p>
       )}
       {p?.error && <p role="alert" className="mx-5 mb-4 rounded-lg bg-crit-soft px-3.5 py-2.5 text-[13.5px] text-crit" data-testid="inject-error">{p.error}</p>}
       {p?.outcome === "no_detection" && p.reason && <p className="mx-5 mb-4 rounded-lg bg-warn-soft px-3.5 py-2.5 text-[13.5px] text-muted" data-testid="inject-nodetect">{p.reason}</p>}

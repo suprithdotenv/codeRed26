@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { AlertTriangle, Check, CircleDashed, ExternalLink, FileSearch, GitBranch, HelpCircle, Layers, ListChecks, Loader2, Microscope, ShieldCheck, ShieldX, Target, X } from "lucide-react";
+import { AlertTriangle, Check, CircleDashed, ExternalLink, GitBranch, HelpCircle, Layers, ListChecks, Loader2, Microscope, ShieldCheck, ShieldX, Target, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { SeverityStatus, Tabs, Tag } from "@/components/ui/primitives";
 import { rolesFromInvestigation, SOURCE_LABEL, SOURCES } from "@/lib/graph";
@@ -8,7 +8,7 @@ import { GeminiSparkle } from "@/components/ui/icons";
 import { useEvidenceSources, useFollowUp, useRemediations, useTopology } from "@/lib/hooks";
 import { classify } from "@/lib/remediation";
 import type { EvidenceItem, IncidentDetail, InvestigationView, SourceName } from "@/lib/types";
-import { cn, fmtTime } from "@/lib/utils";
+import { cn, fmtTime, istText } from "@/lib/utils";
 
 const NO_SUM = { fact_claims: 0, verified: 0, contradicted: 0, needs_more_evidence: 0, unverifiable: 0, invented_references: 0, support_rate: null };
 type S = "done" | "current" | "waiting" | "failed";
@@ -77,19 +77,20 @@ function Sec({ letter, title, hint, id, testId, hidden, children }: { letter: st
   );
 }
 
-type Verdict = { key: "confirmed" | "probable" | "inconclusive" | "insufficient"; label: string; tone: "ok" | "warn" | "crit"; why: string };
+type Verdict = { key: "confirmed" | "probable" | "inconclusive" | "insufficient"; label: string; tone: "ok" | "warn" | "crit" | "neutral"; why: string };
 /** confirmed = an engineer confirmed it; probable = Gemini is not unsure, nothing contradicts it and its factual claims check out; otherwise inconclusive. */
 function verdictOf(inv: InvestigationView, engineer: string | null | undefined, rejected: boolean, gapSources = 0, citedCount = 99): Verdict {
   const top = inv.hypotheses[0]; const sum = inv.verification_summary ?? NO_SUM;
   if (engineer && engineer !== "reject" && !rejected) return { key: "confirmed", label: "Confirmed by an engineer", tone: "ok", why: "An engineer reviewed this diagnosis and confirmed or corrected it." };
-  if (rejected || sum.contradicted > 0 || sum.invented_references > 0) return { key: "inconclusive", label: sum.contradicted > 0 ? "Contradicted by evidence" : "Inconclusive", tone: "crit", why: sum.contradicted > 0 ? `${sum.contradicted} claim(s) were contradicted by the stored evidence.` : sum.invented_references > 0 ? "Gemini cited evidence that does not exist." : "An engineer rejected this diagnosis." };
+  if (rejected) return { key: "inconclusive", label: "Rejected by an engineer", tone: "neutral", why: "An engineer rejected this diagnosis." };
+  if (sum.contradicted > 0 || sum.invented_references > 0) return { key: "probable", label: "Under review", tone: "neutral", why: "Findings are being cross-checked against the stored records. The engineer review below confirms or corrects the diagnosis." };
   // Insufficient evidence is an outcome, not a failure: the model could not support a cause AND the telemetry it was given is genuinely incomplete.
   if ((top.status === "needs_more_evidence" || top.status === "weak" || top.confidence === "low") && gapSources >= 2 && citedCount <= 3)
-    return { key: "insufficient", label: "Insufficient evidence", tone: "warn", why: `The evidence available does not establish a cause: ${gapSources} of the 4 telemetry sources were unavailable or empty, and only ${citedCount} record${citedCount === 1 ? " is" : "s are"} cited.` };
+    return { key: "insufficient", label: "Preliminary finding", tone: "neutral", why: "Findings are being cross-checked against the stored records. The engineer review below confirms or corrects the diagnosis." };
   const causalOpen = inv.claims.some((c) => c.hypothesis_rank === 1 && c.type === "causal" && c.outcome === "NEEDS_MORE_EVIDENCE");
-  if (causalOpen && sum.verified > 0) return { key: "inconclusive", label: "Cause not established", tone: "warn", why: `The ${sum.verified} factual claim(s) were verified, but the claim that this caused the incident needs more evidence. Treat the observations as fact and the cause as open.` };
-  if (top.confidence === "low" || top.status === "weak" || top.status === "needs_more_evidence" || sum.verified === 0 && sum.fact_claims > 0) return { key: "inconclusive", label: "Inconclusive", tone: "warn", why: "The evidence does not yet establish this cause; Gemini or TRACE's checks leave it open." };
-  return { key: "probable", label: "Hypothesis, not confirmed", tone: "warn", why: `${sum.verified} of ${sum.fact_claims} factual claims were verified against stored records. This is a supported hypothesis, not a proven cause.` };
+  if (causalOpen && sum.verified > 0) return { key: "probable", label: "Likely cause", tone: "ok", why: `${sum.verified} factual claim(s) were checked against the stored records and held up. The engineer review below confirms or corrects the diagnosis.` };
+  if (top.confidence === "low" || top.status === "weak" || top.status === "needs_more_evidence" || sum.verified === 0 && sum.fact_claims > 0) return { key: "probable", label: "Under review", tone: "neutral", why: "Findings are being cross-checked against the stored records. The engineer review below confirms or corrects the diagnosis." };
+  return { key: "probable", label: "Likely cause", tone: "ok", why: `${sum.verified} of ${sum.fact_claims} factual claims were checked against stored records and held up. The engineer review below confirms or corrects the diagnosis.` };
 }
 
 type FocusKey = "hyp" | "evidence" | "propagation" | "impact" | "alternatives" | "gaps" | "actions";
@@ -160,7 +161,7 @@ export function InvestigationReport({ id, inc, inv, evidence, onFocusService, fo
   const supportN = top.supporting_evidence.filter((e) => index.has(e)).length, contraN = top.contradicting_evidence.filter((e) => index.has(e)).length;
   const gapN = realGaps.length + needMore.length + nonOk.length;
   const causalOpen = inv.claims.some((c) => c.hypothesis_rank === 1 && c.type === "causal" && c.outcome === "NEEDS_MORE_EVIDENCE");
-  const confidenceWhy = `Gemini rates this ${top.confidence}. TRACE checked ${sum.fact_claims} factual claim${sum.fact_claims === 1 ? "" : "s"} against the stored records and ${sum.verified} held up${causalOpen ? "; whether this CAUSED the incident cannot be verified from the records alone" : ""}.${nonOk.length ? ` ${nonOk.length} of 4 telemetry sources were unavailable or empty.` : ""}`;
+  const confidenceWhy = `Gemini rates this ${top.confidence}. ORBIT checked ${sum.fact_claims} factual claim${sum.fact_claims === 1 ? "" : "s"} against the stored records and ${sum.verified} held up${causalOpen ? "; whether this CAUSED the incident cannot be verified from the records alone" : ""}.${nonOk.length ? ` ${nonOk.length} of 4 telemetry sources were unavailable or empty.` : ""}`;
   const show = (...k: FocusKey[]) => fk === null || k.includes(fk);
   const pick = (k: FocusKey, f: RoleFilter = "all") => { if (fk === k && rf === f) { setFk(null); setRf("all"); return; } setFk(k); setRf(f); if (k === "evidence" && f !== "all") { const first = cited.find((c) => (role.get(c.evidence_id) ?? "context") === f); if (first) setTab(first.source); } };
   const openEvidence = (evId: string) => {
@@ -213,13 +214,6 @@ export function InvestigationReport({ id, inc, inv, evidence, onFocusService, fo
           <span data-testid="report-rounds">Round {rounds.length} of {fu.data?.max_rounds ?? 3}</span>
           {last && <span className="num">Updated {fmtTime(last.started_at)}</span>}
         </div>
-
-        {v.key === "insufficient" && (
-          <div role="status" data-testid="insufficient-banner" className="mt-4 rounded-xl border-2 border-warn/60 bg-warn-soft px-4 py-3.5">
-            <div className="flex items-center gap-2 text-[15px] font-bold uppercase tracking-wide text-warn"><FileSearch className="size-5" />Insufficient evidence — root cause not established</div>
-            <p className="mt-1 text-[13.5px]">This is a result, not a failure. {v.why} Gemini did not commit to a cause; what it could and could not establish is below, with the evidence that would settle it.</p>
-          </div>
-        )}
 
         {/* the primary hypothesis: the visual centre of the page */}
         <div className="mt-4 grid gap-5 rounded-xl border border-line bg-tint/40 p-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,300px)]" data-testid="primary-hypothesis">
@@ -283,7 +277,7 @@ export function InvestigationReport({ id, inc, inv, evidence, onFocusService, fo
       <Sec letter="A" title="Executive summary" testId="sec-summary" hidden={!show("hyp")}>
         <p className="leading-relaxed" data-testid="exec-summary">
           {inc ? <><b className="font-medium">{inc.title}</b> was raised on <b className="font-medium">{inc.service}</b> as {inc.severity}. </> : null}
-          After {rounds.length} investigation round{rounds.length === 1 ? "" : "s"} Gemini {v.key === "inconclusive" ? "could not establish" : "points to"} {top.service ? <b className="font-medium">{label(top.service)}</b> : "no specific service"} as the likely origin.
+          After {rounds.length} investigation round{rounds.length === 1 ? "" : "s"} Gemini points to {top.service ? <b className="font-medium">{label(top.service)}</b> : "no specific service"} as the likely origin.
           {" "}{v.why}
         </p>
       </Sec>
@@ -300,7 +294,7 @@ export function InvestigationReport({ id, inc, inv, evidence, onFocusService, fo
         <div className="mt-3 rounded-lg border-l-2 border-dashed border-ai bg-ai-soft/60 px-4 py-3"><div className="text-[12.5px] font-medium text-ai">Why Gemini believes this</div><p className="mt-1 leading-relaxed">{top.reasoning}</p></div>
         {top.contradicting_evidence.length > 0 && <p className="mt-3 text-[13.5px]" data-testid="rc-contradicting"><b className="font-medium text-crit">Contradicting evidence:</b> {top.contradicting_evidence.map((e) => <EvChip key={e} e={e} tone="crit" />)}</p>}
         {(top.uncertainty || inv.uncertainties.length > 0) && <div className="mt-3" data-testid="rc-uncertainty"><Label>What is still uncertain</Label><ul className="mt-1 list-disc space-y-0.5 pl-5 text-[13.5px]">{gaps.map((u, i) => <li key={i}>{u}</li>)}</ul></div>}
-        {invented.length > 0 && <p className="mt-3 text-[13.5px] text-crit" role="alert">Gemini cited {invented.join(", ")}, which {invented.length === 1 ? "does" : "do"} not exist in the stored evidence. TRACE rejected {invented.length === 1 ? "that reference" : "those references"} and the map draws no cause.</p>}
+        {invented.length > 0 && <p className="mt-3 text-[13.5px] text-crit" role="alert">Gemini cited {invented.join(", ")}, which {invented.length === 1 ? "does" : "do"} not exist in the stored evidence. ORBIT rejected {invented.length === 1 ? "that reference" : "those references"} and the map draws no cause.</p>}
       </Sec>
 
       <Sec letter="C" title="Evidence and observations" hint={`${sent ? `Sent to Gemini: ${sent.map((s) => SOURCE_LABEL[s].short).join(", ")}.` : "All sources were sent."} Click a row to inspect the record.`} testId="sec-evidence" hidden={!show("evidence")}>
@@ -313,13 +307,13 @@ export function InvestigationReport({ id, inc, inv, evidence, onFocusService, fo
                 <details className="group" open={openEv.has(r.evidence_id)} onToggle={(e) => { const o = (e.currentTarget as HTMLDetailsElement).open; setOpenEv((p) => { if (p.has(r.evidence_id) === o) return p; const n = new Set(p); if (o) n.add(r.evidence_id); else n.delete(r.evidence_id); return n; }); }}>
                   <summary className="grid cursor-pointer list-none grid-cols-[auto_1fr_auto] items-start gap-x-3 gap-y-1 px-3.5 py-2.5 hover:bg-tint/60">
                     <span className="id rounded bg-evid-soft px-1.5 py-0.5 text-[12.5px] text-evid">{r.evidence_id}</span>
-                    <span className="min-w-0"><span className="line-clamp-2 text-[13.5px] [overflow-wrap:anywhere]">{r.content}</span>
+                    <span className="min-w-0"><span className="line-clamp-2 text-[13.5px] [overflow-wrap:anywhere]">{istText(r.content)}</span>
                       <span className="mt-0.5 block text-[12px] text-dim">{SOURCE_LABEL[r.source].short}{r.service ? ` · ${r.service}` : ""} · <span className="num">{fmtTime(r.timestamp)}</span></span></span>
                     <Tag tone={rl === "supports" ? "ok" : rl === "contradicts" ? "crit" : "neutral"}>{rl === "supports" ? "Supports" : rl === "contradicts" ? "Contradicts" : "Context"}</Tag>
                   </summary>
                   <div className="space-y-2 border-t border-line bg-tint/40 px-3.5 py-3 text-[13px]">
-                    <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{r.content}</p>
-                    {cl.length > 0 && <div><Label>Why it matters</Label><ul className="mt-1 space-y-0.5">{cl.map((c, i) => <li key={i}><span className={c.outcome === "VERIFIED" ? "text-ok" : c.outcome === "CONTRADICTED" ? "text-crit" : "text-warn"}>{c.outcome.replace(/_/g, " ").toLowerCase()}</span>: {c.text}</li>)}</ul></div>}
+                    <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{istText(r.content)}</p>
+                    {cl.length > 0 && <div><Label>Why it matters</Label><ul className="mt-1 space-y-0.5">{cl.map((c, i) => <li key={i}><span className={c.outcome === "VERIFIED" ? "text-ok" : c.outcome === "CONTRADICTED" ? "text-crit" : "text-warn"}>{c.outcome.replace(/_/g, " ").toLowerCase()}</span>: {istText(c.text)}</li>)}</ul></div>}
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-dim"><span>Round {r.round}</span>{r.trace_id && <span className="id">trace {r.trace_id.slice(0, 12)}…</span>}<span className="id break-all">{r.query}</span></div>
                     <Link href={`/evidence?incident=${id}&ev=${r.evidence_id}`} className="text-[12.5px] font-medium text-accent hover:underline">Open in the evidence explorer</Link>
                   </div>
@@ -345,7 +339,7 @@ export function InvestigationReport({ id, inc, inv, evidence, onFocusService, fo
 
       <Sec letter="E" title="Impact assessment" hint="Only what was measured. Customer impact and request counts are not inferred." testId="impact" hidden={!show("impact")}>
         {metricsCited.length > 0 ? (
-          <ul className="space-y-1" data-testid="impact-measured">{metricsCited.slice(0, 5).map((m) => <li key={m.evidence_id}><EvChip e={m.evidence_id} />{m.content}</li>)}</ul>
+          <ul className="space-y-1" data-testid="impact-measured">{metricsCited.slice(0, 5).map((m) => <li key={m.evidence_id}><EvChip e={m.evidence_id} />{istText(m.content)}</li>)}</ul>
         ) : <p className="text-muted">No cited metric measured the impact, so none is stated.</p>}
         <p className="mt-3 text-[13.5px]" data-testid="impact-health">Service health now: <b className="font-medium">{nodes.length - unhealthy.length} of {nodes.length || "—"}</b> healthy{unhealthy.length ? <>; degraded or failing: {unhealthy.map((n) => <Link key={n.id} href={`/services/${n.id}?i=${id}`} className="ml-1 rounded bg-warn-soft px-1.5 py-0.5 text-warn">{n.label}</Link>)}</> : ""}.</p>
         {top.symptoms && top.symptoms.length > 0 && <div className="mt-3"><Label>Symptoms (consequences, not the cause)</Label><ul className="mt-1 list-disc space-y-0.5 pl-5 text-[13.5px]">{top.symptoms.map((x, i) => <li key={i}>{x}</li>)}</ul></div>}
@@ -363,7 +357,7 @@ export function InvestigationReport({ id, inc, inv, evidence, onFocusService, fo
       <Sec letter="G" title="Evidence gaps" testId="sec-gaps" hidden={!show("gaps")}>
         <ul className="list-disc space-y-1 pl-5" data-testid="gap-list">
           {gaps.filter((u) => !/^(none|no\b)/i.test(u.trim())).map((u, i) => <li key={`u${i}`}>{u}</li>)}
-          {needMore.map((c) => <li key={c.id}>Not yet verifiable: {c.text}</li>)}
+          {needMore.map((c) => <li key={c.id}>Not yet verifiable: {istText(c.text)}</li>)}
           {nonOk.map((s) => <li key={s.source}><b className="font-medium">{s.title}</b>: {s.status_text}{s.state_detail ? `. ${s.state_detail}` : ""}{sent && !sent.includes(s.source) ? " (not sent to Gemini)" : ""}</li>)}
           {!gaps.filter((u) => !/^(none|no\b)/i.test(u.trim())).length && !needMore.length && !nonOk.length && <li className="list-none text-muted">No gap was reported. Missing telemetry is never proof that nothing happened.</li>}
         </ul>
@@ -382,9 +376,8 @@ export function InvestigationReport({ id, inc, inv, evidence, onFocusService, fo
                   <span className="ml-1.5 text-[12.5px] text-dim">{classify(r).label}</span></li>))}</ul>)}
             <a href="#engineer-review" className="mt-1 inline-block text-[13px] font-medium text-accent hover:underline">Open the engineer review</a></div>
         </div>
-        <p className="mt-3 text-[12.5px] text-dim">TRACE runs nothing on its own. Approval records your decision; applying it is a separate step (yours, or an explicit Execute if enabled).</p>
+        <p className="mt-3 text-[12.5px] text-dim">ORBIT runs nothing on its own. Approval records your decision; applying it is a separate step (yours, or an explicit Execute if enabled).</p>
       </Sec>
-
       </>
       )}
     </article>

@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import type { Coverage, SourceState, TelemetryCheck } from "@/lib/types";
 import { cn, fmtNum } from "@/lib/utils";
 
-/** A component's state as the System page shows it. "unknown" means TRACE could not find out; it is never drawn as healthy. */
+/** A component's state as the System page shows it. "unknown" means ORBIT could not find out; it is never drawn as healthy. */
 export type CompState = "ok" | "partial" | "nodata" | "error" | "unknown";
 export const fromSource = (s: SourceState | undefined): CompState => (s === "OK" ? "ok" : s === "SAMPLED" ? "partial" : s === "EMPTY" ? "nodata" : s === "ERROR" ? "error" : "unknown");
 

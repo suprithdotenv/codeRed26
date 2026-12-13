@@ -1,7 +1,7 @@
 "use client";
 import { Check, ChevronDown, Copy } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { cn } from "@/lib/utils";
+import { cn, istIso } from "@/lib/utils";
 import type { ExplorerState } from "@/lib/types";
 
 /** One stable colour per service, so a service looks the same in the waterfall, the journey and the log filters. */
@@ -22,7 +22,8 @@ export function fmtUs(us: number): string {
   if (us < 1_000_000) return `${(us / 1000).toFixed(us < 10_000 ? 2 : 1)} ms`;
   return `${(us / 1_000_000).toFixed(2)} s`;
 }
-export const utc = (iso?: string | null, ms = false) => (iso ? new Date(iso).toISOString().slice(11, ms ? 23 : 19) : "—");
+/** Clock time in IST (no suffix), "HH:MM:SS" or with milliseconds. */
+export const ist = (iso?: string | null, ms = false) => (iso ? istIso(iso).slice(11, ms ? 23 : 19) : "—");
 
 export const STATE_TONE: Record<ExplorerState, { dot: string; text: string; word: string }> = {
   ok: { dot: "bg-ok", text: "text-ok", word: "Receiving data" },

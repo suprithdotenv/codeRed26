@@ -8,7 +8,7 @@ import { fmtTime } from "@/lib/utils";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** Engineer-only incident actions. TRACE never acknowledges, assigns or resolves on its own; every action is audited by the backend. */
+/** Engineer-only incident actions. ORBIT never acknowledges, assigns or resolves on its own; every action is audited by the backend. */
 export function IncidentWorkflow({ i }: { i: IncidentDetail }) {
   const [assignee, setAssignee] = useState(i.assignee ?? "");
   const [resolving, setResolving] = useState(false);
@@ -36,7 +36,7 @@ export function IncidentWorkflow({ i }: { i: IncidentDetail }) {
       {!closed && resolving && (
         <div className="mt-3 rounded-lg border border-line p-3.5" data-testid="wf-resolve-form">
           <label className="block"><span className="field-label">Why is this resolved? (kept in the record)</span><input className="input" value={note} onChange={(e) => setNote(e.target.value)} data-testid="wf-resolve-note" /></label>
-          <p className="t-meta mt-1.5">TRACE does not close incidents on its own. Check recovery first; this records your decision.</p>
+          <p className="t-meta mt-1.5">ORBIT does not close incidents on its own. Check recovery first; this records your decision.</p>
           <div className="mt-2 flex gap-2">
             <button className="btn btn-primary btn-sm" disabled={busy || note.trim().length < 5} onClick={() => act.mutate({ action: "resolve", body: { note } }, { onSuccess: () => { setResolving(false); setNote(""); } })} data-testid="wf-resolve">{busy ? "Resolving…" : "Resolve incident"}</button>
             <button className="btn btn-secondary btn-sm" onClick={() => setResolving(false)}>Cancel</button>

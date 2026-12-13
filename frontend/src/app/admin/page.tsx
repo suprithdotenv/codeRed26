@@ -20,13 +20,13 @@ const msg = (e: unknown) => (e instanceof ApiError ? e.message : e instanceof Er
 const tidy = (m: string) => m.replace(/\d{4}-\d{2}-\d{2}T(\d{2}:\d{2}:\d{2})[.\d]*\+00:00/g, "$1Z");
 const SVC_TONE: Record<ClusterService["state"], Tone> = { healthy: "ok", degraded: "warn", failing: "crit" };
 
-/** What TRACE actually did about an experiment, in one honest sentence. */
+/** What ORBIT actually did about an experiment, in one honest sentence. */
 function detectionLine(e: Experiment) {
   const d = e.detection;
   if (!e.started_at) return "The fault was never applied.";
-  if (d.detected_new) return `TRACE raised a new alert after ${d.first_alert_delay_s} s`;
-  if (d.detected) return `TRACE re-fired an already-open alert after ${d.first_alert_delay_s} s`;
-  return "TRACE raised no alert";
+  if (d.detected_new) return `ORBIT raised a new alert after ${d.first_alert_delay_s} s`;
+  if (d.detected) return `ORBIT re-fired an already-open alert after ${d.first_alert_delay_s} s`;
+  return "ORBIT raised no alert";
 }
 function outcome(e: Experiment): { tone: Tone; text: string } {
   if (e.status === "rollback_failed") return { tone: "crit", text: "Rollback failed" };
@@ -60,7 +60,7 @@ export default function AdminPage() {
   return (
     <>
       <PageHead title="Experiments"
-        lede="Run a predefined, reversible fault against one healthy service, watch TRACE detect it, then restore the cluster. Nothing here accepts commands or YAML."
+        lede="Run a predefined, reversible fault against one healthy service, watch ORBIT detect it, then restore the cluster. Nothing here accepts commands or YAML."
         meta={d ? <span className="inline-flex flex-wrap items-center gap-x-4 gap-y-1">
           <Status tone={d.nodes.every((n) => n.ready) ? "ok" : "crit"}>{d.nodes.filter((n) => n.ready).length} of {d.nodes.length} {d.nodes.length === 1 ? "node" : "nodes"} ready</Status>
           <Status tone={healthy === d.services.length ? "ok" : "warn"}>{healthy} of {d.services.length} services healthy</Status>
@@ -72,7 +72,7 @@ export default function AdminPage() {
 
       <section aria-label="Experiment figures" className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile dark icon={FlaskConical} label="Experiments run" value={hist.data ? ran.length : "—"} sub={hist.data ? `${items.length} recorded, ${items.length - ran.length} never started` : " "} loading={hist.isLoading} />
-        <StatTile icon={Radar} tone="accent" label="Detected by TRACE" value={hist.data ? ran.filter((e) => e.detection.detected).length : "—"} sub={hist.data ? `${ran.filter((e) => e.detection.detected_new).length} with a new alert` : " "} loading={hist.isLoading} />
+        <StatTile icon={Radar} tone="accent" label="Detected by ORBIT" value={hist.data ? ran.filter((e) => e.detection.detected).length : "—"} sub={hist.data ? `${ran.filter((e) => e.detection.detected_new).length} with a new alert` : " "} loading={hist.isLoading} />
         <StatTile icon={Undo2} tone="ok" label="Rolled back" value={hist.data ? items.filter((e) => e.rollback_status === "done").length : "—"} sub={hist.data ? `${items.filter((e) => e.status === "rollback_failed").length} rollback failures` : " "} loading={hist.isLoading} />
         <StatTile icon={ShieldCheck} tone="ok" label="Recovery verified" value={hist.data ? items.filter((e) => e.recovery_status === "verified").length : "—"} sub={hist.data ? `${items.filter((e) => e.recovery_status === "unverified").length} not verified` : " "} loading={hist.isLoading} />
       </section>
@@ -103,7 +103,7 @@ function phases(e: Experiment): Step[] {
   const injected = e.status !== "injecting" && e.status !== "failed";
   return [
     { id: "inject", label: "Inject the fault", state: e.status === "injecting" ? "current" : e.status === "failed" ? "fail" : "done", note: e.started_at ? fmtTime(e.started_at) : undefined },
-    { id: "observe", label: "Watch TRACE", state: e.status === "running" ? "current" : injected ? "done" : "todo", note: e.status === "running" && e.remaining_s != null ? `${fmtDur(e.remaining_s)} left` : undefined },
+    { id: "observe", label: "Watch ORBIT", state: e.status === "running" ? "current" : injected ? "done" : "todo", note: e.status === "running" && e.remaining_s != null ? `${fmtDur(e.remaining_s)} left` : undefined },
     { id: "rollback", label: "Roll back", state: e.status === "rollback_failed" ? "fail" : rb === "done" ? "done" : e.status === "rolling_back" ? "current" : "todo", note: e.status === "rollback_failed" ? `${e.rollback_attempts} attempts failed` : undefined },
     { id: "verify", label: "Verify recovery", state: e.recovery_status === "verified" ? "done" : e.recovery_status === "unverified" ? "fail" : rb === "done" && !finished ? "current" : finished ? "done" : "todo" },
   ];
@@ -146,12 +146,12 @@ function LiveRun({ exp }: { exp: Experiment }) {
       </Sheet>
 
       <div className="grid items-start gap-4 lg:grid-cols-2">
-        <Section plain={false} title="What TRACE has noticed" hint="Read live from stored alerts. Nothing is simulated.">
+        <Section plain={false} title="What ORBIT has noticed" hint="Read live from stored alerts. Nothing is simulated.">
           {seen.length ? <ul className="divide-y divide-line border-y border-line">{seen.map((a, i) => (
             <li key={i} className="flex items-baseline justify-between gap-4 py-3 text-[14px]">
               <span><Link href={`/incidents/${a.incident_id}`} className="id text-accent hover:underline">{a.incident_id}</Link> <span className="font-medium">{a.service}</span> <span className="text-muted">{a.metric}</span></span>
               <span className="num shrink-0 text-muted">{a.kind === "new" ? "new" : "re-fired"} after {a.delay_s} s</span></li>))}</ul>
-            : <p className="text-[14px] text-muted">TRACE has not raised an alert yet. Detection normally takes one to two minutes, because it needs three unusual checks in a row.</p>}
+            : <p className="text-[14px] text-muted">ORBIT has not raised an alert yet. Detection normally takes one to two minutes, because it needs three unusual checks in a row.</p>}
         </Section>
         <Section plain={false} title="What has happened" hint="Each step the controller took."><Rail>{exp.steps.slice(-6).map((s, i, arr) => <RailItem key={i} state={i === arr.length - 1 && exp.status !== "completed" ? "current" : "done"}><div className="text-[14px]">{tidy(s.msg)}</div><div className="t-meta num">{fmtTime(s.t)}</div></RailItem>)}</Rail></Section>
       </div>
@@ -319,7 +319,7 @@ function History({ items, loading, error }: { items?: Experiment[]; loading: boo
   const [all, setAll] = useState(false);
   if (error) return <Problem error={error} />;
   if (loading) return <Skeleton className="h-48" />;
-  if (!items?.length) return <Empty title="No experiments yet">Experiments you run appear here with how they were rolled back, whether recovery was verified, and what TRACE detected.</Empty>;
+  if (!items?.length) return <Empty title="No experiments yet">Experiments you run appear here with how they were rolled back, whether recovery was verified, and what ORBIT detected.</Empty>;
   const outs = items.map(outcome);
   const bucket = (t: Tone) => outs.filter((o) => o.tone === t).length;
   return (
@@ -364,7 +364,7 @@ function HistoryDetail({ e }: { e: Experiment }) {
         <Rail className="space-y-3">{e.steps.map((s, i) => <RailItem key={i} state="done"><div className="text-[13.5px]">{tidy(s.msg)}</div><div className="t-meta num">{fmtTime(s.t)}</div></RailItem>)}</Rail>
       </div>
       <div>
-        <h3 className="t-h2 mb-2">What TRACE detected</h3>
+        <h3 className="t-h2 mb-2">What ORBIT detected</h3>
         {det.alerts.length ? <ul className="space-y-2 text-[13.5px]">{det.alerts.map((a, i) => (
           <li key={i} className={cn(a.side_effect && "text-dim")}><Link href={`/incidents/${a.incident_id}`} className="id text-accent hover:underline">{a.incident_id}</Link> <span className="font-medium">{a.service}</span> {a.metric}
             <div className="t-meta">{a.side_effect ? "Accompanies any pod replacement, so it is not counted as detection" : a.kind === "new" ? `A new alert, ${a.delay_s} s after injection` : `An already-open alert re-fired after ${a.delay_s} s`}</div></li>))}</ul>
@@ -415,7 +415,7 @@ function Audit() {
       <p className="mb-5 max-w-2xl text-[14.5px] text-muted">Every start, refusal, rollback and result is recorded, including requests that were turned down.</p>
       <div className="card overflow-x-auto p-3">
         <table className="tbl min-w-[680px]">
-          <thead><tr><th>Time (UTC)</th><th>Experiment</th><th>Who</th><th>Action</th><th>Outcome</th><th>Detail</th></tr></thead>
+          <thead><tr><th>Time (IST)</th><th>Experiment</th><th>Who</th><th>Action</th><th>Outcome</th><th>Detail</th></tr></thead>
           <tbody>{a.data.items.map((r) => (
             <tr key={r.id}><td className="num whitespace-nowrap text-muted">{fmtTime(r.at, true)}</td><td className="id">{r.experiment_id ?? "none"}</td><td>{r.actor}</td><td>{r.action}</td>
               <td>{r.outcome === "accepted" ? <Tag tone="ok">Accepted</Tag> : r.outcome === "rejected" ? <Tag tone="warn">Refused</Tag> : <Tag tone="crit">{r.outcome}</Tag>}</td><td className="text-muted">{detail(r)}</td></tr>))}</tbody>

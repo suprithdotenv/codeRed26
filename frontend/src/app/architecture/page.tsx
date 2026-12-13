@@ -39,7 +39,7 @@ const LAYER: Record<Layer, { tone: Tone; ring: string; label: string }> = {
   app: { tone: "neutral", ring: "border-line-strong", label: "Application" },
   telemetry: { tone: "accent", ring: "border-accent/40", label: "Telemetry routing" },
   store: { tone: "accent", ring: "border-accent/30", label: "Observability stores" },
-  engine: { tone: "ok", ring: "border-ok/40", label: "TRACE engine" },
+  engine: { tone: "ok", ring: "border-ok/40", label: "ORBIT engine" },
   ai: { tone: "ai", ring: "border-ai/50", label: "AI investigation" },
   human: { tone: "warn", ring: "border-warn/50", label: "Human control" },
 };

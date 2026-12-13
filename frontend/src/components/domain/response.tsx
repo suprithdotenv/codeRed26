@@ -46,12 +46,12 @@ export function DecisionPanel({ id, current, decisions, hasDiagnosis }: { id: st
 function DecisionHistory({ items, decisions }: { items: Remediation[]; decisions: Decision[] }) {
   const rows = decisions.filter((d) => d.kind === "remediation");
   if (!rows.length) return null;
-  const STATE: Record<string, string> = { approve: "Approved, not applied", reject: "Rejected", defer: "Still open (deferred)", more_evidence: "Still open (more evidence requested)", applied: "Applied by engineer (not run by TRACE)", block: "Blocked" };
+  const STATE: Record<string, string> = { approve: "Approved, not applied", reject: "Rejected", defer: "Still open (deferred)", more_evidence: "Still open (more evidence requested)", applied: "Applied by engineer (not run by ORBIT)", block: "Blocked" };
   return (
     <section aria-label="Decision history" data-testid="decision-history" className="rounded-card border border-line bg-surface p-5">
       <h3 className="text-[15px] font-semibold">Decision history</h3>
       <div className="mt-3 overflow-x-auto"><table className="tbl min-w-[640px]">
-        <thead><tr><th>When (UTC)</th><th>Who</th><th>Decision</th><th>Recommendation</th><th>State after</th><th>Reason</th></tr></thead>
+        <thead><tr><th>When (IST)</th><th>Who</th><th>Decision</th><th>Recommendation</th><th>State after</th><th>Reason</th></tr></thead>
         <tbody>{rows.slice().reverse().map((d) => {
           const n = items.findIndex((r) => r.id === d.remediation_id);
           return <tr key={d.id} data-testid="decision-row"><td className="num whitespace-nowrap text-muted">{fmtTime(d.created_at, true)}</td><td>{d.actor}</td>
@@ -74,7 +74,7 @@ function Stage({ label, state, note }: { label: string; state: "done" | "now" | 
   );
 }
 
-/** The separate, explicit step after approval: TRACE applies exactly what was approved, through the allowlisted adapter, and shows what it did.
+/** The separate, explicit step after approval: ORBIT applies exactly what was approved, through the allowlisted adapter, and shows what it did.
  *  It reports "the API accepted the change". It never reports recovery: that comes from telemetry, below. */
 function ExecutionPanel({ id, r }: { id: string; r: Remediation }) {
   const ex = useExecutions(id);
@@ -91,10 +91,10 @@ function ExecutionPanel({ id, r }: { id: string; r: Remediation }) {
         <div><dt className="field-label">Approved action</dt><dd>{r.action}</dd></div>
         <div><dt className="field-label">Target</dt><dd>{d?.namespace ?? "…"} / <b className="font-medium">{tg.resource ?? "—"}</b></dd></div>
         <div className="sm:col-span-2"><dt className="field-label">Exact operation</dt><dd className="id break-all">{r.command ?? "none"}</dd></div>
-        <div><dt className="field-label">Status</dt><dd className="font-medium" data-testid="exec-status">{!last ? (r.status === "applied" ? "Recorded as applied by an engineer (not run by TRACE)" : "Approved, not executed") : last.status === "executed" ? "Executed: the API accepted the change" : last.status === "preflight_failed" ? "Not executed: preflight failed" : last.status === "rolled_back" ? "Executed, then rolled back" : "Execution failed"}</dd></div>
-        {last && <div><dt className="field-label">Time</dt><dd className="num">{fmtTime(last.started_at, true)} UTC</dd></div>}
+        <div><dt className="field-label">Status</dt><dd className="font-medium" data-testid="exec-status">{!last ? (r.status === "applied" ? "Recorded as applied by an engineer (not run by ORBIT)" : "Approved, not executed") : last.status === "executed" ? "Executed: the API accepted the change" : last.status === "preflight_failed" ? "Not executed: preflight failed" : last.status === "rolled_back" ? "Executed, then rolled back" : "Execution failed"}</dd></div>
+        {last && <div><dt className="field-label">Time</dt><dd className="num">{fmtTime(last.started_at, true)}</dd></div>}
       </dl>
-      {!d?.enabled && r.status === "approved" && <p className="mt-3 rounded-lg bg-tint px-3.5 py-2.5 text-[13px]" data-testid="exec-disabled"><b className="font-medium">Execution is disabled on this server.</b> Nothing will be changed by TRACE. Apply the command yourself and record it below, or enable it with <span className="id">TRACE_EXECUTION_ENABLED=true</span> and the write proxy.</p>}
+      {!d?.enabled && r.status === "approved" && <p className="mt-3 rounded-lg bg-tint px-3.5 py-2.5 text-[13px]" data-testid="exec-disabled"><b className="font-medium">Execution is disabled on this server.</b> Nothing will be changed by ORBIT. Apply the command yourself and record it below, or enable it with <span className="id">TRACE_EXECUTION_ENABLED=true</span> and the write proxy.</p>}
       {last && last.preflight.length > 0 && <details className="mt-3 text-[13px]" open={last.status === "preflight_failed"} data-testid="exec-preflight"><summary className="cursor-pointer font-medium">Preflight ({last.preflight.filter((c) => c.pass).length} of {last.preflight.length} passed)</summary>
         <ul className="mt-2 space-y-1">{last.preflight.map((c) => <li key={c.check} className="text-muted"><span className={c.pass ? "text-ok" : "text-crit"}>{c.pass ? "✓" : "✗"}</span> {c.check}: {c.detail}</li>)}</ul></details>}
       {last && last.log.length > 0 && <div className="mt-3" data-testid="exec-output"><div className="field-label">Output</div><ul className="mt-1 space-y-0.5 rounded-lg bg-tint px-3 py-2 font-mono text-[12px]">{last.log.map(step)}</ul></div>}
@@ -106,14 +106,14 @@ function ExecutionPanel({ id, r }: { id: string; r: Remediation }) {
         {done && last.reversible && <button className="btn btn-secondary" disabled={back.isPending} onClick={() => setDlg("back")} data-testid="exec-rollback"><RotateCcw className="size-4" />Roll back</button>}
       </div>
       <Dialog open={dlg === "run"} onClose={() => setDlg(null)} title="Execute this change now?" testId="exec-confirm">
-        <p className="text-[13.5px]">TRACE will apply <b>exactly</b> the approved operation to <b>{tg.resource ?? "the target"}</b> in namespace <b>{d?.namespace}</b>, through its least-privilege write identity:</p>
+        <p className="text-[13.5px]">ORBIT will apply <b>exactly</b> the approved operation to <b>{tg.resource ?? "the target"}</b> in namespace <b>{d?.namespace}</b>, through its least-privilege write identity:</p>
         <pre className="id mt-2 overflow-x-auto rounded bg-tint px-3 py-2 text-[12.5px]">{r.command}</pre>
-        <p className="mt-3 text-[13px]">Preflight runs first and the change is refused if anything about it differs from what you approved. This changes a live workload. Afterwards TRACE shows what happened, then verifies recovery from telemetry; it does not assume the fix worked.</p>
+        <p className="mt-3 text-[13px]">Preflight runs first and the change is refused if anything about it differs from what you approved. This changes a live workload. Afterwards ORBIT shows what happened, then verifies recovery from telemetry; it does not assume the fix worked.</p>
         <div className="mt-4 flex justify-end gap-2"><button className="btn btn-secondary" onClick={() => setDlg(null)}>Cancel</button>
           <button className="btn btn-primary" disabled={run.isPending} onClick={() => run.mutate(undefined, { onSettled: () => setDlg(null) })} data-testid="exec-confirm-run">{run.isPending ? "Executing…" : "Execute"}</button></div>
       </Dialog>
       <Dialog open={dlg === "back"} onClose={() => setDlg(null)} title="Roll this change back?" testId="exec-rollback-dialog">
-        <p className="text-[13.5px]">TRACE will restore the values it recorded before the change. This is another change to a live workload.</p>
+        <p className="text-[13.5px]">ORBIT will restore the values it recorded before the change. This is another change to a live workload.</p>
         <div className="mt-4 flex justify-end gap-2"><button className="btn btn-secondary" onClick={() => setDlg(null)}>Cancel</button>
           <button className="btn btn-primary" disabled={back.isPending} onClick={() => last && back.mutate(last.id, { onSettled: () => setDlg(null) })} data-testid="exec-rollback-confirm">Roll back</button></div>
       </Dialog>
@@ -136,7 +136,7 @@ function RemediationCard({ id, r, decided, recovery, decisions }: { id: string; 
   const cls = classify(r); const tg = target(r); const rb = rollbackOf(r); const rows = compare(r);
   const pre = [
     { ok: decided, text: "The diagnosis was confirmed or corrected by an engineer" },
-    { ok: r.safety_verdict === "allowed" || r.safety_verdict === "advisory", text: r.safety_verdict === "advisory" ? "This is guidance: there is no command for TRACE to run" : "The safety gate allows this command" },
+    { ok: r.safety_verdict === "allowed" || r.safety_verdict === "advisory", text: r.safety_verdict === "advisory" ? "This is guidance: there is no command for ORBIT to run" : "The safety gate allows this command" },
     { ok: !!r.dry_run.current, text: "The dry run read the target's current configuration" },
   ];
   const recovered = recovery === "recovered" || recovery === "resolved";
@@ -156,8 +156,8 @@ function RemediationCard({ id, r, decided, recovery, decisions }: { id: string; 
         <Stage label="Engineer reviewed" state={decided || !open ? "done" : "now"} note={decided ? "diagnosis reviewed" : "review the diagnosis first"} />
         <Stage label={approved ? "Approved" : r.status === "rejected" || r.status === "blocked" ? "Rejected" : deferred ? "Deferred" : "Decision"} state={approved ? "done" : r.status === "rejected" || r.status === "blocked" ? "bad" : open && decided ? "now" : "todo"}
           note={approved || r.status === "rejected" || r.status === "blocked" ? (lastDec ? `${lastDec.actor}, ${fmtTime(lastDec.created_at)}` : r.status) : deferred ? `${lastDec.actor}, ${fmtTime(lastDec.created_at)}` : "waiting for you"} />
-        <Stage label="Applied" state={applied ? "done" : approved ? "now" : "todo"} note={applied ? "you recorded it; TRACE did not run it" : approved ? "not applied yet; you apply it, then mark it applied" : "not applied"} />
-        <Stage label="Recovery verified" state={recovered ? "done" : approved ? "now" : "todo"} note={recovered ? (approved ? "verified from telemetry" : "telemetry is healthy; this change was not applied through TRACE") : approved ? (recovery ?? "monitoring").replace(/_/g, " ") : "not started"} />
+        <Stage label="Applied" state={applied ? "done" : approved ? "now" : "todo"} note={applied ? "you recorded it; ORBIT did not run it" : approved ? "not applied yet; you apply it, then mark it applied" : "not applied"} />
+        <Stage label="Recovery verified" state={recovered ? "done" : approved ? "now" : "todo"} note={recovered ? (approved ? "verified from telemetry" : "telemetry is healthy; this change was not applied through ORBIT") : approved ? (recovery ?? "monitoring").replace(/_/g, " ") : "not started"} />
       </ol>
       {lastDec && (r.status !== "proposed" || deferred) && <p className="mt-2 text-[13px]" data-testid="rem-decision-record"><b className="font-medium capitalize">{lastDec.decision.replace(/_/g, " ")}</b> by {lastDec.actor} at <span className="num">{fmtTime(lastDec.created_at)}</span>{lastDec.note ? <>: “{lastDec.note}”</> : <span className="text-dim"> (no reason given)</span>}</p>}
 
@@ -184,7 +184,7 @@ function RemediationCard({ id, r, decided, recovery, decisions }: { id: string; 
           <ul className="mt-2 space-y-1">{r.dry_run.checks.map((c) => <li key={c.check} className="text-muted"><span className={c.pass ? "text-ok" : "text-crit"}>{c.pass ? "✓" : "✗"}</span> {c.check}: {c.detail}</li>)}</ul></details>}
         <details className="group px-3.5 py-2"><summary className="cursor-pointer font-medium">Risks ({r.risks.length})</summary><div className="mt-2"><div><div className="field-label">Risks</div>{r.risks.length ? <ul className="list-disc pl-5 text-muted">{r.risks.map((x) => <li key={x}>{x}</li>)}</ul> : <p className="text-dim">none stated</p>}</div>
         </div></details>
-        <details className="group px-3.5 py-2"><summary className="cursor-pointer font-medium">Rollback plan</summary><div className="mt-2"><div><div className="field-label">Rollback</div>{rb ? <>{rb.derived ? <pre className="id overflow-x-auto rounded bg-tint px-2 py-1 text-[12px] whitespace-pre-wrap">{rb.text}</pre> : <p className="text-muted">{rb.text}</p>}<p className="t-meta mt-0.5">{rb.derived ? "Derived by TRACE from the configuration the dry run read." : ""}</p></> : <p className="text-dim">No verified rollback is available for this action.</p>}</div>
+        <details className="group px-3.5 py-2"><summary className="cursor-pointer font-medium">Rollback plan</summary><div className="mt-2"><div><div className="field-label">Rollback</div>{rb ? <>{rb.derived ? <pre className="id overflow-x-auto rounded bg-tint px-2 py-1 text-[12px] whitespace-pre-wrap">{rb.text}</pre> : <p className="text-muted">{rb.text}</p>}<p className="t-meta mt-0.5">{rb.derived ? "Derived by ORBIT from the configuration the dry run read." : ""}</p></> : <p className="text-dim">No verified rollback is available for this action.</p>}</div>
 </div></details>
       </div>
       <p className="mt-3 text-[13px] text-muted" data-testid="rem-verify">Recovery will be verified from live telemetry, not from this decision: it needs consecutive healthy checks of the affected service.</p>
@@ -226,7 +226,7 @@ function RemediationCard({ id, r, decided, recovery, decisions }: { id: string; 
           <button className="btn btn-secondary btn-sm mt-3" onClick={() => setDlg("applied")} data-testid="rem-mark-applied"><Wrench className="size-4" />I applied this change</button>
         </div>
       )}
-      {applied && <p className="mt-4 rounded-lg bg-tint px-3.5 py-2.5 text-[13.5px]" data-testid="rem-applied-note"><b className="font-medium">Recorded as applied by you.</b> TRACE did not run it and cannot see it. Recovery is only verified when live telemetry stays healthy.</p>}
+      {applied && <p className="mt-4 rounded-lg bg-tint px-3.5 py-2.5 text-[13.5px]" data-testid="rem-applied-note"><b className="font-medium">Recorded as applied by you.</b> ORBIT did not run it and cannot see it. Recovery is only verified when live telemetry stays healthy.</p>}
       {decide.error && <p role="alert" className="mt-3 text-[13px] text-crit" data-testid="rem-error">{errMsg(decide.error)}</p>}
 
       <Dialog open={dlg === "approve"} onClose={() => setDlg(null)} title="Approve this change?" testId="rem-confirm">
@@ -236,13 +236,13 @@ function RemediationCard({ id, r, decided, recovery, decisions }: { id: string; 
         {rows.length > 0 && <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[13px]" data-testid="approve-params"><dt className="col-span-2 field-label">Parameters</dt>{rows.map((x) => <><dt key={x.field + "k"} className="text-dim">{x.field}</dt><dd key={x.field + "v"} className="id">{x.current} → {x.proposed}</dd></>)}</dl>}
         <p className="mt-2 text-[13px]"><b className="font-medium">Expected:</b> {r.expected_outcome || "not stated"}</p>
         {r.risks.length > 0 && <p className="mt-1 text-[13px]"><b className="font-medium">Risks:</b> {r.risks.join("; ")}</p>}
-        <p className="mt-3 text-[13px]"><b>Approving records your decision. It does not run the change.</b> You apply it yourself, then TRACE checks recovery from live telemetry. It is not shown as done until recovery is verified.</p>
+        <p className="mt-3 text-[13px]"><b>Approving records your decision. It does not run the change.</b> You apply it yourself, then ORBIT checks recovery from live telemetry. It is not shown as done until recovery is verified.</p>
         <label className="mt-3 block"><span className="field-label">Note (optional)</span><input className="input" value={note} onChange={(e) => setNote(e.target.value)} /></label>
         <div className="mt-4 flex justify-end gap-2"><button className="btn btn-secondary" onClick={() => setDlg(null)}>Cancel</button>
           <button className="btn btn-primary" disabled={decide.isPending} onClick={() => go("approve", note)} data-testid="rem-confirm-approve">{decide.isPending ? "Recording…" : "Confirm approval"}</button></div>
       </Dialog>
       <Dialog open={dlg === "applied"} onClose={() => setDlg(null)} title="Record that you applied this change?" testId="rem-applied-dialog">
-        <p className="text-[13.5px] text-muted">This records your statement. TRACE did not run the change and cannot confirm it happened; it keeps checking live telemetry for recovery.</p>
+        <p className="text-[13.5px] text-muted">This records your statement. ORBIT did not run the change and cannot confirm it happened; it keeps checking live telemetry for recovery.</p>
         <label className="mt-3 block"><span className="field-label">Note (optional)</span><input className="input" value={note} onChange={(e) => setNote(e.target.value)} /></label>
         <div className="mt-4 flex justify-end gap-2"><button className="btn btn-secondary" onClick={() => setDlg(null)}>Cancel</button>
           <button className="btn btn-primary" disabled={decide.isPending} onClick={() => go("applied", note)} data-testid="rem-applied-confirm">{decide.isPending ? "Recording…" : "Record as applied"}</button></div>
@@ -285,7 +285,7 @@ export function RemediationPanel({ id, items, decided }: { id: string; items?: R
     .filter((r, n, all) => all.findIndex((x) => key(x) === key(r) && x.status === r.status) === n);   // identical repeats appear once
   return (
     <div className="space-y-5">
-      <Notice tone="accent"><b className="font-medium text-fg">TRACE runs nothing on its own.</b> Gemini recommends, you decide, and applying is a separate explicit step (your own, or Execute when enabled). TRACE verifies recovery from live telemetry. An approval is never shown as a completed change.</Notice>
+      <Notice tone="accent"><b className="font-medium text-fg">ORBIT runs nothing on its own.</b> Gemini recommends, you decide, and applying is a separate explicit step (your own, or Execute when enabled). ORBIT verifies recovery from live telemetry. An approval is never shown as a completed change.</Notice>
       {active && <RemediationCard key={active.id} id={id} r={active} decided={decided} recovery={rec.data?.recovery_status} decisions={dec.data ?? []} />}
       {!active && !!items?.length && <p className="rounded-card border border-line bg-surface p-5 text-[14px] text-muted" data-testid="no-active-rec">No recommendation is waiting for a decision. Earlier ones are in the history below.</p>}
       {history.length > 0 && (
@@ -346,14 +346,14 @@ export function RecoveryPanel({ id, rec }: { id: string; rec?: RecoveryView }) {
 }
 
 /** The last step: the engineer closes the alert. This resolves the incident, so it leaves the Overview and its services stop being coloured by it. If the
- *  fault is still there, TRACE's detector will raise a new incident, so closing never hides a live problem. */
+ *  fault is still there, ORBIT's detector will raise a new incident, so closing never hides a live problem. */
 function CloseAlert({ id }: { id: string }) {
   const inc = useIncident(id);
   if (!inc.data || ["resolved", "rejected"].includes(inc.data.status)) return null;
   return (
     <section className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-line bg-tint/50 px-5 py-4" data-testid="close-alert">
       <div className="min-w-0 max-w-xl"><h3 className="text-[15px] font-semibold">Done with this alert?</h3>
-        <p className="mt-0.5 text-[13.5px] text-muted">Closing resolves the incident and clears it from the Overview. The report, evidence and your decisions stay in the incident history. If the fault is still happening, TRACE raises a new alert.</p></div>
+        <p className="mt-0.5 text-[13.5px] text-muted">Closing resolves the incident and clears it from the Overview. The report, evidence and your decisions stay in the incident history. If the fault is still happening, ORBIT raises a new alert.</p></div>
       <ResolveIncident id={id} label="Close this alert" title={`Close ${id}?`} defaultNote="Reviewed and closed by the engineer." className="btn btn-primary h-11 px-5" />
     </section>
   );

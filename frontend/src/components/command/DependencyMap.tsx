@@ -203,7 +203,7 @@ export function DependencyFacts({ topology, roles, edgeCheck, state, incidentId,
         <li className="inline-flex items-center gap-1.5"><span className="w-5 border-t-2 border-dotted border-[#8fa9ae]" />Not seen in traces</li>
       </ul>
       {state.phase === "running" ? (
-        <p className="flex items-center gap-2 rounded-xl border border-ai/40 bg-ai-soft/60 px-3.5 py-2.5" data-testid="dep-investigating" role="status"><Loader2 className="size-4 animate-spin text-ai" />Gemini is investigating {incidentId}. No root cause is shown until it finishes and its answer passes TRACE&apos;s evidence checks. <Link href={`/incidents/${incidentId}#investigation`} className="font-semibold text-accent hover:underline">See progress</Link></p>
+        <p className="flex items-center gap-2 rounded-xl border border-ai/40 bg-ai-soft/60 px-3.5 py-2.5" data-testid="dep-investigating" role="status"><Loader2 className="size-4 animate-spin text-ai" />Gemini is investigating {incidentId}. No root cause is shown until it finishes and its answer passes ORBIT&apos;s evidence checks. <Link href={`/incidents/${incidentId}#investigation`} className="font-semibold text-accent hover:underline">See progress</Link></p>
       ) : state.phase === "failed" ? (
         <p className="rounded-xl border border-warn/40 bg-warn-soft px-3.5 py-2.5 text-warn" data-testid="dep-failed" role="alert">The Gemini investigation of {incidentId} did not complete: {state.warning} The map shows current health only.</p>
       ) : state.phase === "rejected" ? (

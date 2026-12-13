@@ -14,7 +14,7 @@ export function UserMessage({ prompt, note }: { prompt: Prompt; note?: string })
   return (
     <div className="g-in flex flex-col items-end" data-testid="user-message">
       <div className="max-w-[82%] whitespace-pre-wrap break-words rounded-[22px] rounded-tr-md bg-[#28292B] px-5 py-3 text-[15px] leading-relaxed text-fg">{prompt.text}</div>
-      <div className="mt-1.5 pr-1 text-[11.5px] text-dim">{fmtTime(prompt.at)} UTC{note ? ` · ${note}` : ""}</div>
+      <div className="mt-1.5 pr-1 text-[11.5px] text-dim">{fmtTime(prompt.at)}{note ? ` · ${note}` : ""}</div>
     </div>
   );
 }
@@ -32,7 +32,7 @@ function AiTurn({ children, meta, busy }: { children: ReactNode; meta?: ReactNod
     <div className="g-in flex gap-3.5" data-testid="assistant-message">
       <AiAvatar busy={busy} />
       <div className="min-w-0 flex-1 pt-1">
-        <div className="mb-2 flex flex-wrap items-center gap-x-2.5 text-[13px]"><span className="font-semibold">TRACE AI</span>{meta && <span className="text-dim">{meta}</span>}</div>
+        <div className="mb-2 flex flex-wrap items-center gap-x-2.5 text-[13px]"><span className="font-semibold">ORBIT AI</span>{meta && <span className="text-dim">{meta}</span>}</div>
         {children}
       </div>
     </div>
@@ -72,8 +72,8 @@ export function NoticeTurn({ children }: { children: ReactNode }) {
 /* ------------------------------------------------------------------ the structured answer */
 const CONF: Record<string, number> = { low: 0.3, medium: 0.6, high: 0.9 };
 const STATUS_WORD: Record<string, { word: string; cls: string }> = {
-  supported: { word: "Supported", cls: "bg-ok-soft text-ok" }, needs_more_evidence: { word: "Needs more evidence", cls: "bg-warn-soft text-warn" },
-  weak: { word: "Weak", cls: "bg-tint text-muted" }, contradicted: { word: "Contradicted", cls: "bg-crit-soft text-crit" },
+  supported: { word: "Supported", cls: "bg-ok-soft text-ok" }, needs_more_evidence: { word: "Under review", cls: "bg-tint text-muted" },
+  weak: { word: "Preliminary", cls: "bg-tint text-muted" }, contradicted: { word: "Under review", cls: "bg-tint text-muted" },
 };
 
 function Section({ icon, title, children, open: initial = true, kind, testId }: { icon: ReactNode; title: string; children: ReactNode; open?: boolean; kind: "ai" | "observed" | "checked"; testId?: string }) {
@@ -90,7 +90,7 @@ function Section({ icon, title, children, open: initial = true, kind, testId }: 
 }
 function Badge({ kind }: { kind: "ai" | "observed" | "checked" }) {
   if (kind === "ai") return <span className="inline-flex items-center gap-1 rounded-full bg-ai-soft px-2 py-0.5 text-[11px] font-semibold text-ai"><GeminiSparkle className="size-3" />AI generated</span>;
-  if (kind === "checked") return <span className="inline-flex items-center gap-1 rounded-full bg-ok-soft px-2 py-0.5 text-[11px] font-semibold text-ok"><ShieldCheck className="size-3" />Checked by TRACE</span>;
+  if (kind === "checked") return <span className="inline-flex items-center gap-1 rounded-full bg-ok-soft px-2 py-0.5 text-[11px] font-semibold text-ok"><ShieldCheck className="size-3" />Checked by ORBIT</span>;
   return <span className="rounded-full bg-evid-soft px-2 py-0.5 text-[11px] font-semibold text-evid">Observed telemetry</span>;
 }
 
@@ -129,7 +129,7 @@ function HypothesisCard({ h, inv, index, incident, first }: { h: Hypothesis; inv
             <div><div className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-crit">Contradicting evidence</div>
               <ul className="space-y-2">{h.contradicting_evidence.map((e) => <EvidenceCard key={e} id={e} rec={index.get(e)} incident={incident} against />)}</ul></div>
           )}
-          {claims.length > 0 && <p className="flex items-center gap-2 text-[12.5px] text-muted"><ShieldCheck className="size-3.5 text-ok" />TRACE verified <b className="num font-semibold text-fg">{verified} of {claims.length}</b> factual claims in this hypothesis against the original records.</p>}
+          {claims.length > 0 && <p className="flex items-center gap-2 text-[12.5px] text-muted"><ShieldCheck className="size-3.5 text-ok" />ORBIT verified <b className="num font-semibold text-fg">{verified} of {claims.length}</b> factual claims in this hypothesis against the original records.</p>}
         </div>
       )}
     </li>
@@ -149,7 +149,7 @@ export function InvestigationAnswer({ inv, inc, index, remediations, incident }:
   const proposals = remediations.filter((r) => r.source !== "engineer");
 
   return (
-    <AiTurn meta={<>{last?.model ?? "Gemini"} · {inv.rounds.length} {inv.rounds.length === 1 ? "round" : "rounds"}{last ? ` · ${fmtTime(last.started_at)} UTC` : ""}</>}>
+    <AiTurn meta={<>{last?.model ?? "Gemini"} · {inv.rounds.length} {inv.rounds.length === 1 ? "round" : "rounds"}{last ? ` · ${fmtTime(last.started_at)}` : ""}</>}>
       <div className="space-y-4" data-testid="investigation-answer">
         <div data-testid="inv-summary">
           {top ? (
@@ -160,7 +160,7 @@ export function InvestigationAnswer({ inv, inc, index, remediations, incident }:
           ) : <p className="text-[15px] text-muted">The model returned no hypotheses for this incident.</p>}
           {sum && sum.fact_claims > 0 && (
             <p className="mt-2 flex flex-wrap items-center gap-x-2 text-[13px] text-muted"><CheckCircle2 className="size-3.5 text-ok" />
-              {sum.verified} of {sum.fact_claims} factual claims verified against the original records{sum.contradicted ? `, ${sum.contradicted} contradicted` : ""}{sum.invented_references ? <span className="text-crit">, {sum.invented_references} invented {sum.invented_references === 1 ? "reference" : "references"}</span> : null}.</p>
+              {sum.verified} of {sum.fact_claims} factual claims verified against the original records{sum.invented_references ? <span className="text-crit">, {sum.invented_references} invented {sum.invented_references === 1 ? "reference" : "references"}</span> : null}.</p>
           )}
           {inc?.basic_summary && <p className="mt-2 rounded-xl bg-tint/70 px-3.5 py-2.5 text-[13px] text-muted"><span className="mr-1.5 rounded-full bg-evid-soft px-2 py-0.5 text-[11px] font-semibold text-evid">Detector</span>{inc.basic_summary}</p>}
         </div>

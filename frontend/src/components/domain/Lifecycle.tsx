@@ -3,7 +3,7 @@ import { Check, CircleDashed, ShieldOff } from "lucide-react";
 import { Card, Problem, Skeleton } from "@/components/ui/primitives";
 import { useLifecycle } from "@/lib/hooks";
 import type { LifecycleStage, StageState } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, istIso } from "@/lib/utils";
 
 /** "15 s", "1 min 32 s". */
 export function fmtDur(s: number) {
@@ -11,7 +11,7 @@ export function fmtDur(s: number) {
   const m = Math.floor(s / 60), r = Math.round(s - m * 60);
   return r ? `${m} min ${r} s` : `${m} min`;
 }
-const clock = (iso: string) => { const d = new Date(iso); return `${d.toISOString().slice(11, 19)}.${String(d.getUTCMilliseconds()).padStart(3, "0")}`; };
+const clock = (iso: string) => istIso(iso).slice(11, 23);
 
 const DOT: Record<StageState, string> = {
   recorded: "bg-ok-bright text-white", computed: "bg-accent text-white", blocked: "bg-warn-bright text-white", failed: "bg-crit text-white",
@@ -28,7 +28,7 @@ function Stage({ x, anchor }: { x: LifecycleStage; anchor: string | null }) {
       <span className={cn("absolute left-0 top-0 grid size-7 place-items-center rounded-full", DOT[x.state])}><Icon className="size-3.5" strokeWidth={2.6} /></span>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
         <span className={cn("text-[14.5px] font-semibold", !has && "text-muted")}>{x.label}</span>
-        {has && <span className="num text-[13.5px] text-fg" data-testid="stage-time">{clock(x.at!)} UTC</span>}
+        {has && <span className="num text-[13.5px] text-fg" data-testid="stage-time">{clock(x.at!)} IST</span>}
         {BADGE[x.state] && <span className="rounded-full bg-tint px-2 py-0.5 text-[11.5px] font-medium text-muted">{BADGE[x.state]}</span>}
       </div>
       {has && (x.since_start_s !== null || x.since_previous_s !== null) && (
@@ -52,11 +52,11 @@ export function Lifecycle({ id }: { id: string }) {
   const d = q.data;
   const stages = d.stages.filter((x) => x.id !== "recovery_started" && x.id !== "recovery_verified");
   const st = Object.fromEntries(stages.map((x) => [x.id, x]));
-  const key: [string, string][] = [["first_abnormal", "First abnormal metric"], ["alert_fired", "Prometheus alert fired"], ["alert_received", "Received by TRACE"], ["incident_created", "Incident created"]];
+  const key: [string, string][] = [["first_abnormal", "First abnormal metric"], ["alert_fired", "Prometheus alert fired"], ["alert_received", "Received by ORBIT"], ["incident_created", "Incident created"]];
   const strip = key.filter(([k]) => st[k]?.since_start_s != null && st[k].since_start_s! >= 0 && st[k].at);
   const i = d.intervals;
   return (
-    <Card title="Lifecycle" hint="UTC. Every time is recorded by TRACE or computed from Prometheus data. A stage without a time says why." label="Incident lifecycle">
+    <Card title="Lifecycle" hint="IST. Every time is recorded by ORBIT or computed from Prometheus data. A stage without a time says why." label="Incident lifecycle">
       {strip.length > 0 && (
         <ul className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Key timings" data-testid="lifecycle-strip">
           {strip.map(([k, label]) => <li key={k} className="rounded-xl bg-tint px-3.5 py-2.5"><div className="num text-[18px] font-bold leading-tight">+{fmtDur(st[k].since_start_s!)}</div><div className="text-[12px] text-muted">{label}</div></li>)}
@@ -67,7 +67,7 @@ export function Lifecycle({ id }: { id: string }) {
       </ol>
       <p className="t-meta mt-5 border-t border-line pt-3" data-testid="lifecycle-intervals">
         Where the time goes: Prometheus scrapes every {i.scrape_interval_s ?? "?"} s and evaluates its alert rules every {i.evaluation_interval_s ?? "?"} s; error rate is a {i.rate_window_s} s rate, so it needs failed requests to build up
-        (the rule also needs at least 3 failed calls in that minute, so a service that receives few requests takes longer); TRACE asks Prometheus for firing alerts every {i.worker_alert_poll_s} s and runs its statistical checks every {i.worker_poll_s} s. No delay is added on purpose.
+        (the rule also needs at least 3 failed calls in that minute, so a service that receives few requests takes longer); ORBIT asks Prometheus for firing alerts every {i.worker_alert_poll_s} s and runs its statistical checks every {i.worker_poll_s} s. No delay is added on purpose.
       </p>
     </Card>
   );

@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 const errMsg = (e: unknown) => (e instanceof ApiError ? e.message : e instanceof Error ? e.message : String(e));
 const STARTABLE = new Set(["not_started", "unavailable"]);
 
-/** Investigations: a conversational workspace over TRACE's existing Gemini investigation.
+/** Investigations: a conversational workspace over ORBIT's existing Gemini investigation.
  *  Sending a prompt for an incident starts that incident's investigation (POST /incidents/{id}/investigate) when it has not
  *  run, and the reply is the investigation the backend returns. The backend runs one structured investigation per incident
  *  and has no conversation endpoint, so free-text follow-ups are not answered; the page says so rather than pretend. */
@@ -47,9 +47,9 @@ export default function InvestigationsPage() {
 
   const open = (id: string | null) => { setMobileHistory(false); start.reset(); router.push(id ? `${path}?i=${id}` : path, { scroll: false }); };
 
-  const blocked = ai.data && !ai.data.available ? "The AI model is not configured on the TRACE backend, so investigations cannot run. Nothing is simulated."
-    : !ctx ? "Choose an incident: TRACE's Gemini investigation runs on one incident's evidence at a time."
-    : sel && inv.data?.status === "completed" ? "This incident has been investigated. Follow-up questions are not answered yet: the TRACE backend runs one structured investigation per incident."
+  const blocked = ai.data && !ai.data.available ? "The AI model is not configured on the ORBIT backend, so investigations cannot run. Nothing is simulated."
+    : !ctx ? "Choose an incident: ORBIT's Gemini investigation runs on one incident's evidence at a time."
+    : sel && inv.data?.status === "completed" ? "This incident has been investigated. Follow-up questions are not answered yet: the ORBIT backend runs one structured investigation per incident."
     : null;
   const busy = start.isPending || (!!sel && inv.data?.status === "running");
 
@@ -148,8 +148,8 @@ function Conversation({ id, inv, invError, prompts, maxRounds, starting, startEr
               : startError ? <ErrorTurn message={startError} onRetry={onRetry} retrying={starting} />
               : status === "unavailable" ? <ErrorTurn message={lastError} onRetry={onRetry} retrying={starting} />
               : status === "completed" ? <InvestigationAnswer inv={inv} inc={d} index={index} remediations={rem.data ?? []} incident={id} />
-              : !inv.ai.available ? <NoticeTurn>The AI model is not configured on the TRACE backend, so this incident cannot be investigated here. Its evidence is still available on the Evidence page.</NoticeTurn>
-              : <NoticeTurn>This incident has not been investigated yet. Ask a question below, or pick a suggestion on a new investigation, and TRACE will gather metrics, logs, traces and cluster events and ask Gemini for evidence-backed causes. To choose exactly which telemetry sources are sent to Gemini, open the incident and use its Investigation tab; asking here sends all four.</NoticeTurn>}
+              : !inv.ai.available ? <NoticeTurn>The AI model is not configured on the ORBIT backend, so this incident cannot be investigated here. Its evidence is still available on the Evidence page.</NoticeTurn>
+              : <NoticeTurn>This incident has not been investigated yet. Ask a question below, or pick a suggestion on a new investigation, and ORBIT will gather metrics, logs, traces and cluster events and ask Gemini for evidence-backed causes. To choose exactly which telemetry sources are sent to Gemini, open the incident and use its Investigation tab; asking here sends all four.</NoticeTurn>}
           </>
         )}
         <div ref={end} />

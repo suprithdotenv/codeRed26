@@ -68,8 +68,8 @@ export const PromptComposer = forwardRef<ComposerHandle, {
     <div className="w-full">
       <form onSubmit={(e) => { e.preventDefault(); if (can) onSubmit(); }}
         className="rounded-[28px] border border-[#35363A] bg-[#28292B] px-4 pb-3 pt-3.5 shadow-[0_10px_40px_-20px_rgba(0,0,0,0.9)] transition-colors focus-within:border-[#46484d]">
-        <label className="sr-only" htmlFor="trace-prompt">Ask TRACE to investigate an incident</label>
-        <textarea id="trace-prompt" ref={ta} rows={1} value={value} onChange={(e) => onChange(e.target.value)} placeholder="Ask TRACE to investigate an incident..."
+        <label className="sr-only" htmlFor="trace-prompt">Ask ORBIT to investigate an incident</label>
+        <textarea id="trace-prompt" ref={ta} rows={1} value={value} onChange={(e) => onChange(e.target.value)} placeholder="Ask ORBIT to investigate an incident..."
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (can) onSubmit(); } }}
           className="block max-h-[220px] min-h-[28px] w-full resize-none bg-transparent px-1 text-[15.5px] leading-relaxed text-fg outline-none placeholder:text-[#858991]" />
         <div className="mt-2.5 flex items-center gap-2">
@@ -81,7 +81,7 @@ export const PromptComposer = forwardRef<ComposerHandle, {
         </div>
       </form>
       <p className={cn("mt-2 px-4 text-center text-[12px]", blocked ? "text-[#c9cbd0]" : "text-dim")} role={blocked ? "status" : undefined}>
-        {blocked ?? "TRACE AI cites only retrieved evidence, and every claim is checked against the original records."}
+        {blocked ?? "ORBIT AI cites only retrieved evidence, and every claim is checked against the original records."}
       </p>
     </div>
   );

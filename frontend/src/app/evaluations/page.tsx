@@ -4,7 +4,7 @@ import { Notice, PageHead, Problem, Skeleton } from "@/components/ui/primitives"
 import { useEvaluations } from "@/lib/hooks";
 
 const METRICS = ["Top-1 root-cause accuracy", "Top-3 root-cause accuracy", "Time to diagnosis", "Detection delay", "Evidence-supported claim rate", "Grouping accuracy", "Alerts reviewed (raw vs grouped)", "False-positive rate"];
-const SYSTEMS = ["Alert-only baseline", "One-shot Gemini baseline", "TRACE (iterative and verified)"];
+const SYSTEMS = ["Alert-only baseline", "One-shot Gemini baseline", "ORBIT (iterative and verified)"];
 type Row = { metric: string; values: Record<string, string> };
 
 export default function EvaluationsPage() {

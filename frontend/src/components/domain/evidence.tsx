@@ -6,9 +6,9 @@ import { Empty, Notice, Problem, Skeleton, Status, type Tone } from "@/component
 import { api } from "@/lib/api";
 import { useEvidence, useIncidentMutation, useTimeline } from "@/lib/hooks";
 import type { EvidenceBundle, EvidenceItem, SourceName, SourceState, TimelineItem } from "@/lib/types";
-import { cn, fmtNum, fmtTime } from "@/lib/utils";
+import { cn, fmtNum, fmtTime, istText } from "@/lib/utils";
 
-export const SOURCE_LABEL: Record<string, string> = { prometheus: "Metrics", loki: "Logs", jaeger: "Traces", kubernetes: "Cluster events", trace: "TRACE", engineer: "Engineer" };
+export const SOURCE_LABEL: Record<string, string> = { prometheus: "Metrics", loki: "Logs", jaeger: "Traces", kubernetes: "Cluster events", trace: "ORBIT", engineer: "Engineer" };
 /** What kind of record it is, in plain words. */
 const KIND_LABEL: Record<string, string> = { metric: "Metric summary", log: "Log line", trace: "Trace", k8s_event: "Cluster event", k8s_rollout: "Rollout", k8s_state: "Pod state" };
 const STATE_TONE: Record<SourceState, Tone> = { OK: "ok", EMPTY: "accent", ERROR: "crit", SAMPLED: "warn" };
@@ -121,7 +121,7 @@ export function EvidenceExplorer({ incidentId, cited }: { incidentId: string | n
 
   const records = useMemo(() => ev.data?.evidence ?? [], [ev.data]);
   const entries = useMemo<Entry[]>(() => {
-    const evs: Entry[] = records.map((r) => ({ key: `ev:${r.evidence_id}`, at: r.timestamp, cat: catOf(r), title: titleOf(r), service: r.service, text: r.content, rec: r, item: null }));
+    const evs: Entry[] = records.map((r) => ({ key: `ev:${r.evidence_id}`, at: r.timestamp, cat: catOf(r), title: titleOf(r), service: r.service, text: istText(r.content), rec: r, item: null }));
     const ctx: Entry[] = (tl.data?.items ?? []).filter((i) => !i.evidence_id && (i.source === "engineer" || (alerts && i.kind === "anomaly")))
       .map((i, n) => ({ key: `ctx:${i.at}:${n}`, at: i.at, cat: i.source === "engineer" ? "engineer" : "cluster", title: i.source === "engineer" ? "Engineer decision" : "Alert", service: i.service, text: `${i.title}${i.content ? `: ${i.content}` : ""}`, rec: null, item: i }));
     // newest first, as an incident is read backwards from the latest signal
@@ -153,7 +153,7 @@ export function EvidenceExplorer({ incidentId, cited }: { incidentId: string | n
   );
   if (!records.length) return (
     <Empty title="No evidence gathered yet" action={refreshBtn("Collect evidence")}>
-      TRACE reads metrics, logs, traces and cluster events for an incident when it opens or grows, and when an investigation starts.{refresh.error ? " The last attempt failed, so try again in a moment." : ""}</Empty>
+      ORBIT reads metrics, logs, traces and cluster events for an incident when it opens or grows, and when an investigation starts.{refresh.error ? " The last attempt failed, so try again in a moment." : ""}</Empty>
   );
 
   const pick = (key: string) => { setSelKey(key); window.setTimeout(() => document.querySelector(`[data-entry="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 30); };
@@ -168,7 +168,7 @@ export function EvidenceExplorer({ incidentId, cited }: { incidentId: string | n
     <div className="space-y-4" data-testid="evidence-explorer">
       {ev.data?.stale && (
         <Notice tone="warn"><span className="flex flex-wrap items-center justify-between gap-3">
-          <span>This incident has newer alerts than the evidence{ev.data.collected_at ? `, which was last collected at ${fmtTime(ev.data.collected_at)} UTC` : ""}. Refresh to add what is new; existing IDs do not change.</span>
+          <span>This incident has newer alerts than the evidence{ev.data.collected_at ? `, which was last collected at ${fmtTime(ev.data.collected_at)}` : ""}. Refresh to add what is new; existing IDs do not change.</span>
           {refreshBtn("Refresh evidence")}</span></Notice>
       )}
 
@@ -192,7 +192,7 @@ export function EvidenceExplorer({ incidentId, cited }: { incidentId: string | n
         <section className="card overflow-hidden" aria-label="Evidence stream">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
             <h2 className="flex items-center gap-3 text-[17px] font-semibold"><span className="grid size-8 place-items-center rounded-lg bg-accent-soft text-accent"><ListTree className="size-[18px]" /></span>Evidence stream</h2>
-            <span className="t-meta" data-testid="evidence-count">{shown.filter((e) => e.rec).length} of {records.length} records, newest first, UTC</span>
+            <span className="t-meta" data-testid="evidence-count">{shown.filter((e) => e.rec).length} of {records.length} records, newest first, IST</span>
           </div>
           {!shown.length ? <div className="px-5"><Empty title="Nothing matches those filters">Clear the search or choose another category.</Empty></div> : (
             <ul ref={listRef} className="relative max-h-[720px] overflow-y-auto py-2">
@@ -204,7 +204,7 @@ export function EvidenceExplorer({ incidentId, cited }: { incidentId: string | n
         <div className="xl:sticky xl:top-6"><Inspector e={sel} bundle={ev.data} cited={!!sel?.rec && !!cited?.has(sel.rec.evidence_id)} /></div>
       </div>
 
-      {ev.data?.collected_at && <p className="t-meta">Last collected {fmtTime(ev.data.collected_at)} UTC. Refreshing adds new records with new IDs and never renumbers existing ones.</p>}
+      {ev.data?.collected_at && <p className="t-meta">Last collected {fmtTime(ev.data.collected_at)}. Refreshing adds new records with new IDs and never renumbers existing ones.</p>}
       <Provenance bundle={ev.data} />
     </div>
   );
@@ -221,13 +221,13 @@ function StreamRow({ e, on, cited, onPick }: { e: Entry; on: boolean; cited: boo
         className={cn("group relative grid w-full grid-cols-[24px_auto_minmax(0,1fr)] items-center gap-x-3 rounded-xl py-3 pl-3 pr-3 text-left transition-colors sm:grid-cols-[24px_88px_44px_minmax(0,1fr)_auto]",
           on ? "bg-[#e6f5f2] shadow-[inset_0_0_0_1px_rgba(14,117,112,0.12)]" : "hover:bg-tint/70")}>
         <span className="relative z-10 grid place-items-center"><span className={cn("size-2.5 rounded-full ring-4 ring-surface", DOT[e.cat], on && "ring-[#e6f5f2]")} /></span>
-        <span className="flex flex-col leading-tight max-sm:hidden"><span className="num text-[13.5px] text-muted">{hhmmss(e.at)} <span className="text-[11.5px]">UTC</span></span>
+        <span className="flex flex-col leading-tight max-sm:hidden"><span className="num text-[13.5px] text-muted">{hhmmss(e.at)} <span className="text-[11.5px]">IST</span></span>
           {isEv ? <span data-testid="evidence-id" className="id mt-0.5 text-[11.5px] text-dim">{e.rec!.evidence_id}</span> : <span className="mt-0.5 text-[11px] text-dim">no evidence ID</span>}</span>
         <span className={cn("grid size-11 place-items-center rounded-xl shadow-[inset_0_0_0_1px_rgba(16,40,46,0.06)]", I.box)}><Icon className="size-[22px]" strokeWidth={1.9} /></span>
         <span className="col-span-2 min-w-0 sm:col-span-1">
           <span className="flex flex-wrap items-baseline gap-x-2 text-[15px]"><b className="font-semibold">{e.title}</b>{e.service && <><span className="text-line-strong">|</span><span className="font-medium text-muted">{e.service}</span></>}</span>
           <span className="mt-0.5 block truncate text-[13.5px] text-muted" title={e.text}>{e.text}</span>
-          <span className="mt-0.5 flex gap-2 text-[11.5px] text-dim sm:hidden"><span className="num">{hhmmss(e.at)} UTC</span>{isEv && <span className="id">{e.rec!.evidence_id}</span>}</span>
+          <span className="mt-0.5 flex gap-2 text-[11.5px] text-dim sm:hidden"><span className="num">{hhmmss(e.at)} IST</span>{isEv && <span className="id">{e.rec!.evidence_id}</span>}</span>
           {cited && <span className="mt-1 inline-block text-[12px] font-medium text-ai">Cited by the model</span>}
         </span>
         <span className="hidden items-center gap-2 sm:flex"><span className={cn("rounded-full px-3 py-1 text-[12.5px] font-semibold", CHIP[e.cat])}>{CAT_LABEL[e.cat]}</span>
@@ -275,8 +275,8 @@ function TimelineChart({ entries, active, onPick }: { entries: Entry[]; active: 
               const total = b.n.cluster + b.n.podkill + b.n.metrics;
               return (
                 <button key={b.i} type="button" role="listitem" disabled={!total} onClick={() => b.latest && onPick(b.latest.key)}
-                  aria-label={total ? `${fmtTime(new Date(b.from).toISOString()).slice(0, 5)} UTC: ${b.n.cluster} cluster, ${b.n.podkill} pod kills, ${b.n.metrics} metrics` : undefined}
-                  title={total ? `${fmtTime(new Date(b.from).toISOString()).slice(0, 8)} UTC · Cluster ${b.n.cluster} · Podkills ${b.n.podkill} · Metrics ${b.n.metrics}` : undefined}
+                  aria-label={total ? `${fmtTime(new Date(b.from).toISOString()).slice(0, 5)} IST: ${b.n.cluster} cluster, ${b.n.podkill} pod kills, ${b.n.metrics} metrics` : undefined}
+                  title={total ? `${fmtTime(new Date(b.from).toISOString()).slice(0, 8)} IST · Cluster ${b.n.cluster} · Podkills ${b.n.podkill} · Metrics ${b.n.metrics}` : undefined}
                   className={cn("relative z-10 flex h-full min-w-0 flex-1 items-end justify-center gap-px rounded-t-sm", total ? "cursor-pointer hover:bg-tint" : "cursor-default")}>
                   {(["cluster", "podkill", "metrics"] as const).map((c) => b.n[c] > 0 && (
                     <span key={c} className="w-full max-w-[9px] rounded-t-[3px] transition-opacity" style={{ height: `${Math.max(10, (b.n[c] / model.max) * 92)}%`, background: BAR[c], opacity: active === "all" || active === c ? 0.92 : 0.25 }} />
@@ -285,7 +285,7 @@ function TimelineChart({ entries, active, onPick }: { entries: Entry[]; active: 
               );
             })}
           </div>
-          <div className="mt-1.5 flex justify-between text-[12.5px] text-muted"><span className="sr-only">Time axis, UTC:</span>{model.ticks.map((t) => <span key={t} className="num">{fmtTime(new Date(t).toISOString()).slice(0, 5)}</span>)}</div>
+          <div className="mt-1.5 flex justify-between text-[12.5px] text-muted"><span className="sr-only">Time axis, IST:</span>{model.ticks.map((t) => <span key={t} className="num">{fmtTime(new Date(t).toISOString()).slice(0, 5)}</span>)}</div>
         </>
       )}
     </section>
@@ -317,7 +317,7 @@ function Inspector({ e, bundle, cited }: { e: Entry | null; bundle?: EvidenceBun
         <p className="mt-1.5 text-[12.5px] text-dim">Source: {r ? `${SOURCE_LABEL[r.source] ?? r.source}, ${KIND_LABEL[r.kind] ?? r.kind}` : e.cat === "engineer" ? "Engineer decision on the incident timeline" : "Alert on the incident timeline"}</p>
       </div>
       <dl className="grid grid-cols-2 border-y border-line">
-        <Meta icon={Clock} label="Timestamp"><span className="num">{fmtTime(e.at)} UTC</span></Meta>
+        <Meta icon={Clock} label="Timestamp"><span className="num">{fmtTime(e.at)}</span></Meta>
         <Meta icon={ShieldAlert} label="Severity" right>{k8sType ? <span className={cn("rounded-full px-2.5 py-0.5 text-[12.5px] font-semibold", k8sType === "Warning" ? "bg-warn-soft text-warn" : CHIP[e.cat])}>{k8sType}</span> : <span className={cn("rounded-full px-2.5 py-0.5 text-[12.5px] font-semibold", CHIP[e.cat])}>{CAT_LABEL[e.cat]}</span>}</Meta>
         <Meta icon={Box} label="Service" top>{e.service ?? <span className="text-dim">Not tied to a service</span>}</Meta>
         <Meta icon={Hash} label="Evidence ID" top right>{r ? <span className="flex items-center gap-1"><span className="id">{r.evidence_id}</span><CopyId id={r.evidence_id} /></span> : <span className="text-[13px] text-dim">None: context, not evidence</span>}</Meta>
@@ -328,7 +328,7 @@ function Inspector({ e, bundle, cited }: { e: Entry | null; bundle?: EvidenceBun
           <dl className="grid grid-cols-[minmax(86px,auto)_minmax(0,1fr)] gap-x-3 gap-y-1 font-mono text-[12.5px]">
             {record.map(([k, v]) => <div key={k} className="contents"><dt className="text-dim">{k}</dt><dd className="break-all text-fg">: {v}</dd></div>)}
           </dl>
-          {r && <p className="mt-3 whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-lg bg-surface p-2.5 font-mono text-[12.5px] leading-relaxed">{r.content}</p>}
+          {r && <p className="mt-3 whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-lg bg-surface p-2.5 font-mono text-[12.5px] leading-relaxed">{istText(r.content)}</p>}
           {r?.query && <details className="mt-2 text-[12.5px]"><summary className="cursor-pointer text-accent">Query used</summary><code className="id mt-1 block break-all rounded bg-surface px-2 py-1.5">{r.query}</code></details>}
           {r && Object.keys(m).length > 0 && <details className="mt-2 text-[12.5px]"><summary className="cursor-pointer text-accent">Raw record</summary><pre className="id mt-1 max-h-56 overflow-auto rounded bg-surface p-2.5 leading-relaxed">{JSON.stringify(m, null, 2)}</pre></details>}
           {r?.source_ref && <a className="mt-2 inline-flex items-center gap-1.5 text-[13px] text-accent hover:underline" href={r.source_ref} target="_blank" rel="noreferrer"><ExternalLink className="size-3.5" />Open the original record</a>}

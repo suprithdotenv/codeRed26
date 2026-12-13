@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Activity, BarChart3, Box, ChevronDown, ExternalLink, FileText, Rocket, TriangleAlert } from "lucide-react";
 import { useState, type ComponentType } from "react";
 import type { EvidenceItem } from "@/lib/types";
-import { cn, fmtNum, fmtTime } from "@/lib/utils";
+import { cn, fmtNum, fmtTime, istText } from "@/lib/utils";
 
 type Kind = { label: string; icon: ComponentType<{ className?: string; strokeWidth?: number }>; tone: string };
 /** Source indicator by what the record is: logs, metrics, traces, Kubernetes events, deployments. */
@@ -15,7 +15,7 @@ function kindOf(r: EvidenceItem): Kind {
   return { label: "Kubernetes event", icon: Box, tone: "text-[#F59E0B] bg-[#f59e0b1f]" };
 }
 
-/** One cited record, exactly as TRACE retrieved it. Opens in place; "Open in Evidence" goes to the original record. */
+/** One cited record, exactly as ORBIT retrieved it. Opens in place; "Open in Evidence" goes to the original record. */
 export function EvidenceCard({ id, rec, incident, against }: { id: string; rec?: EvidenceItem; incident: string; against?: boolean }) {
   const [open, setOpen] = useState(false);
   if (!rec) return (
@@ -32,10 +32,10 @@ export function EvidenceCard({ id, rec, incident, against }: { id: string; rec?:
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[12.5px] text-dim">
             <span className="font-medium text-muted">{k.label}</span>{rec.service && <span className="text-fg">{rec.service}</span>}
-            <span className="num">{fmtTime(rec.timestamp)} UTC</span><span className="id">{rec.evidence_id}</span>
+            <span className="num">{fmtTime(rec.timestamp)}</span><span className="id">{rec.evidence_id}</span>
             <span className="num">relevance {rec.relevance.toFixed(2)}</span>
           </span>
-          <span className={cn("mt-1 block font-mono text-[12.5px] leading-relaxed text-fg/90", !open && "line-clamp-2")}>{rec.content}</span>
+          <span className={cn("mt-1 block font-mono text-[12.5px] leading-relaxed text-fg/90", !open && "line-clamp-2")}>{istText(rec.content)}</span>
         </span>
         <ChevronDown className={cn("mt-1 size-4 shrink-0 text-dim transition-transform", open && "rotate-180")} />
       </button>

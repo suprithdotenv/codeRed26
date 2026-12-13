@@ -4,8 +4,8 @@ import { FlaskConical } from "lucide-react";
 import { Empty, Notice, Problem, Skeleton } from "@/components/ui/primitives";
 import { useExplorerCompare, useExplorerMetrics, useAdminExperiments } from "@/lib/hooks";
 import type { Experiment, MetricPanel } from "@/lib/types";
-import { ago, cn } from "@/lib/utils";
-import { Explainer, QueryDetails, pretty, serviceColor, utc } from "./shared";
+import { ago, cn, istIso } from "@/lib/utils";
+import { Explainer, QueryDetails, pretty, serviceColor, ist } from "./shared";
 
 const AXIS = "#8b9097", GRID = "#2c2e32";
 const COLOR: Record<string, string> = { request_rate: "#2dd4bf", error_rate: "#f87171", latency_p50: "#60a5fa", latency_p95: "#a78bfa", cpu: "#f59e0b", memory: "#f472b6", restarts: "#fb923c", replicas_available: "#4ade80", replicas_unavailable: "#f87171" };
@@ -34,7 +34,7 @@ export function MetricsView({ service, minutes, live, metric, onMetric, onServic
           <div>
             <h2 className="text-[17px] font-semibold">{pretty(service)} <span className="id ml-1 text-[13px] font-normal text-dim">{service}</span></h2>
             <p className="text-[13px] text-muted">
-              {panels.data ? `Last ${panels.data.window_minutes} min, one sample every ${panels.data.step_s}s, up to ${utc(panels.data.end)} UTC` : "Loading real samples…"}
+              {panels.data ? `Last ${panels.data.window_minutes} min, one sample every ${panels.data.step_s}s, up to ${ist(panels.data.end)} IST` : "Loading real samples…"}
             </p>
           </div>
           {mine.some((e) => e.status === "running" || e.status === "injecting") && (
@@ -92,18 +92,18 @@ function PanelCard({ p, start, end, service, experiments }: { p: MetricPanel; st
           <div className="mt-3 flex items-baseline gap-1.5">
             <span className="num text-[28px] font-bold leading-none tracking-tight" data-testid="current-value">{fmtVal(p.current)}</span>
             <span className="text-[13px] text-muted">{p.unit}</span>
-            <span className="ml-auto text-[11.5px] text-dim" title={p.current_at ?? ""}>now · {utc(p.current_at)} UTC</span>
+            <span className="ml-auto text-[11.5px] text-dim" title={p.current_at ?? ""}>now · {ist(p.current_at)} IST</span>
           </div>
           <div className="mt-2 h-28" role="img" aria-label={`${p.label} over time, now ${fmtVal(p.current)} ${p.unit}`}>
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={data} margin={{ top: 6, right: 6, bottom: 0, left: 0 }}>
                 <defs><linearGradient id={gid} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={color} stopOpacity={0.35} /><stop offset="100%" stopColor={color} stopOpacity={0} /></linearGradient></defs>
                 <CartesianGrid stroke={GRID} vertical={false} />
-                <XAxis dataKey="t" type="number" domain={[t0, t1]} tickLine={false} axisLine={false} minTickGap={48} tick={{ fill: AXIS, fontSize: 10.5 }} tickFormatter={(t) => new Date(t).toISOString().slice(11, 16)} />
+                <XAxis dataKey="t" type="number" domain={[t0, t1]} tickLine={false} axisLine={false} minTickGap={48} tick={{ fill: AXIS, fontSize: 10.5 }} tickFormatter={(t) => istIso(t).slice(11, 16)} />
                 <YAxis tickLine={false} axisLine={false} width={46} tick={{ fill: AXIS, fontSize: 10.5 }} tickFormatter={(v) => fmtVal(v as number)} domain={[0, (m: number) => (m === 0 ? 1 : m * 1.1)]} />
                 {bands.map((b) => <ReferenceArea key={b.id} x1={b.x1} x2={b.x2} fill="#f59e0b" fillOpacity={0.14} stroke="#f59e0b" strokeOpacity={0.5} strokeDasharray="3 3" label={{ value: `${b.id} ${b.label}`, position: "insideTopLeft", fill: "#f59e0b", fontSize: 10.5 }} />)}
                 <Tooltip cursor={{ stroke: "#555a62" }} contentStyle={{ background: "#1e1f20", border: "1px solid #3a3c40", borderRadius: 8, fontSize: 12.5, color: "#e8eaed" }}
-                  labelFormatter={(t) => `${new Date(t as number).toISOString().slice(11, 19)} UTC`} formatter={(v) => [`${fmtVal(v as number)} ${p.unit}`, p.label]} />
+                  labelFormatter={(t) => `${istIso(t as number).slice(11, 19)} IST`} formatter={(v) => [`${fmtVal(v as number)} ${p.unit}`, p.label]} />
                 <Area type="monotone" dataKey="v" stroke={color} strokeWidth={1.8} fill={`url(#${gid})`} dot={false} isAnimationActive={false} />
               </AreaChart>
             </ResponsiveContainer>
@@ -155,7 +155,7 @@ function CompareBars({ metric, live, selected, onService }: { metric: string; li
         </div>
       )}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[12px] text-dim">
-        <span>{d.source} · as of {utc(d.as_of)} UTC ({ago(d.as_of)})</span>
+        <span>{d.source} · as of {ist(d.as_of)} IST ({ago(d.as_of)})</span>
         <QueryDetails title="Show the query for all services" language="PromQL" query={d.promql} />
       </div>
     </div>

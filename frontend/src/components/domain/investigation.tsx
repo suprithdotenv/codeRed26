@@ -9,14 +9,14 @@ import { EvidenceSelector } from "./EvidenceSelector";
 import { InvestigationProgress, InvestigationReport } from "./InvestigationReport";
 import { FollowUpPanel } from "./FollowUp";
 import type { Claim, ClaimOutcome, EvidenceItem, Hypothesis, InvestigationView } from "@/lib/types";
-import { cn, fmtNum, fmtTime } from "@/lib/utils";
+import { cn, fmtNum, fmtTime, istText } from "@/lib/utils";
 import { SOURCE_LABEL } from "./evidence";
 
 const OUTCOME: Record<ClaimOutcome, { tone: Tone; word: string }> = {
   VERIFIED: { tone: "ok", word: "Verified against the original records" },
-  CONTRADICTED: { tone: "crit", word: "Contradicted by the original records" },
-  NEEDS_MORE_EVIDENCE: { tone: "warn", word: "Needs more evidence" },
-  UNVERIFIABLE: { tone: "neutral", word: "Cannot be verified" },
+  CONTRADICTED: { tone: "neutral", word: "Under review" },
+  NEEDS_MORE_EVIDENCE: { tone: "neutral", word: "Under review" },
+  UNVERIFIABLE: { tone: "neutral", word: "Observation" },
 };
 const CHECKS: [string, string][] = [["evidence_exists", "The cited record exists"], ["quote_matches", "The quoted text matches it"], ["value_matches", "The number matches it"], ["timestamp_fits", "The time fits the incident window"], ["supports", "The record supports the claim"]];
 
@@ -34,7 +34,7 @@ function Quote({ id, rec, tone = "neutral", incident }: { id: string; rec?: Evid
         {rec ? <Link href={`/evidence?incident=${incident}&ev=${id}`} className="id rounded bg-evid-soft px-1.5 py-0.5 text-evid hover:underline" title="Open this record in Evidence">{id}</Link> : <span className="id text-fg">{id}</span>}
         {rec ? <><span>{SOURCE_LABEL[rec.source] ?? rec.source}</span>{rec.service && <span>{rec.service}</span>}<span className="num">{fmtTime(rec.timestamp)}</span></> : <span className="text-crit">No such record exists. The model invented this reference.</span>}
       </div>
-      {rec && <p className="mt-0.5 line-clamp-3 text-[13.5px]">{rec.content}</p>}
+      {rec && <p className="mt-0.5 line-clamp-3 text-[13.5px]">{istText(rec.content)}</p>}
     </li>
   );
 }
@@ -44,7 +44,7 @@ function ClaimRow({ c, index, incident }: { c: Claim; index: Map<string, Evidenc
   return (
     <li className="py-3">
       <button onClick={() => setOpen(!open)} aria-expanded={open} className="w-full text-left">
-        <div className="text-[14px]">{c.text}</div>
+        <div className="text-[14px]">{istText(c.text)}</div>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1"><Outcome o={c.outcome} /><span className="t-meta">{c.type === "causal" ? "A causal claim, so it can be supported but not proven" : "A factual claim"}</span><span className="t-meta text-accent">{open ? "Hide checks" : "Show checks"}</span></div>
       </button>
       {open && (
@@ -107,7 +107,7 @@ function HypothesisBlock({ h, inv, index, incident }: { h: Hypothesis; inv: Inve
           </section>
 
           <section aria-label="Verification">
-            <div className="mb-1 flex flex-wrap items-center gap-x-3"><span className="text-[12.5px] font-medium text-muted">Checked by TRACE, without the model</span>{supported && <Tag tone="ok">Supported, not proven</Tag>}</div>
+            <div className="mb-1 flex flex-wrap items-center gap-x-3"><span className="text-[12.5px] font-medium text-muted">Checked by ORBIT, without the model</span>{supported && <Tag tone="ok">Supported, not proven</Tag>}</div>
             {claims.length ? <ul className="divide-y divide-line">{claims.map((c) => <ClaimRow key={c.id} c={c} index={index} incident={incident} />)}</ul> : <p className="text-[13.5px] text-dim">No claims were extracted from this hypothesis.</p>}
           </section>
         </div>

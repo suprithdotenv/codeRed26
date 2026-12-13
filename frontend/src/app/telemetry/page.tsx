@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Activity, FileText, FlaskConical, GitBranch, Pause, Play } from "lucide-react";
 import { LogsView } from "@/components/telemetry/LogsView";
 import { MetricsView } from "@/components/telemetry/MetricsView";
-import { StateDot, STATE_TONE, pretty, utc } from "@/components/telemetry/shared";
+import { StateDot, STATE_TONE, pretty, ist } from "@/components/telemetry/shared";
 import { TracesView } from "@/components/telemetry/TracesView";
 import { Notice, PageHead, Problem, Skeleton } from "@/components/ui/primitives";
 import { useAdminExperiments, useExplorerSummary, useTopology } from "@/lib/hooks";
@@ -60,7 +60,7 @@ export default function TelemetryPage() {
   return (
     <>
       <PageHead title="Live Telemetry"
-        lede="The real measurements, log lines and request traces TRACE collects from the running Online Boutique application. Nothing on this page is sample data: every number comes from a live query to Prometheus, Loki or Jaeger."
+        lede="The real measurements, log lines and request traces ORBIT collects from the running Online Boutique application. Nothing on this page is sample data: every number comes from a live query to Prometheus, Loki or Jaeger."
         actions={
           <div className="flex flex-wrap items-center gap-2.5">
             <label className="flex items-center gap-2 text-[13px] text-muted">Service
@@ -80,7 +80,7 @@ export default function TelemetryPage() {
         } />
 
       {start && (
-        <div className="mb-4"><Notice tone="accent">Showing a custom window, {utc(start)} to {end ? utc(end) : "now"} UTC, opened from a link.{" "}
+        <div className="mb-4"><Notice tone="accent">Showing a custom window, {ist(start)} to {end ? ist(end) : "now"} IST, opened from a link.{" "}
           <button className="text-accent underline" onClick={() => set({ start: null, end: null })}>Go back to the last {range.id}</button></Notice></div>
       )}
       {running && (
@@ -95,7 +95,7 @@ export default function TelemetryPage() {
         </div>
       )}
 
-      {sum.error ? <Problem title="Could not reach the TRACE backend" error={sum.error} /> : (
+      {sum.error ? <Problem title="Could not reach the ORBIT backend" error={sum.error} /> : (
         <>
           <div role="tablist" aria-label="Telemetry type" className="grid grid-cols-1 gap-3 md:grid-cols-3">
             {TABS.map((t) => {
@@ -128,7 +128,7 @@ export default function TelemetryPage() {
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="Telemetry summary" data-testid="summary">
             <Fact label="Services with telemetry" value={d ? `${d.services_with_any} of ${d.services_total}` : null}
               sub={d ? `${d.services_with_all_three} send metrics, logs and traces` : ""} />
-            <Fact label="Latest telemetry" value={d?.latest ? `${utc(d.latest)} UTC` : d ? "none" : null} sub={d?.latest ? `${ago(d.latest)} · namespace ${d.namespace}` : ""} />
+            <Fact label="Latest telemetry" value={d?.latest ? `${ist(d.latest)} IST` : d ? "none" : null} sub={d?.latest ? `${ago(d.latest)} · namespace ${d.namespace}` : ""} />
             <Fact label={`Records in the last ${d?.window_minutes ?? range.min} min`}
               value={d ? `${d.logs.count?.toLocaleString("en") ?? "—"} logs · ${d.traces.count ?? "—"}${d.traces.count_capped ? "+" : ""} traces` : null}
               sub={d ? `${d.metrics.count ?? "—"} metric series · retention: Prometheus 2 h, Loki 6 h, Jaeger newest 2000 traces` : ""} />
@@ -142,7 +142,7 @@ export default function TelemetryPage() {
             <div className="mt-3"><Notice tone="warn">These services are expected to send traces but none arrived in this window: {d.traced_unexpectedly_missing.join(", ")}.</Notice></div>
           )}
           {d && <p className="mt-3 text-[12.5px] text-dim">
-            Only {d.coverage.filter((c) => c.traces_expected).length} of {d.services_total} services are instrumented for tracing. The other {d.coverage.filter((c) => !c.traces_expected).length} ({d.coverage.filter((c) => !c.traces_expected).map((c) => c.service).join(", ")}) have no tracing code in Online Boutique v0.10.7, so they have metrics and logs but no traces. Data as of {utc(d.as_of)} UTC.
+            Only {d.coverage.filter((c) => c.traces_expected).length} of {d.services_total} services are instrumented for tracing. The other {d.coverage.filter((c) => !c.traces_expected).length} ({d.coverage.filter((c) => !c.traces_expected).map((c) => c.service).join(", ")}) have no tracing code in Online Boutique v0.10.7, so they have metrics and logs but no traces. Data as of {ist(d.as_of)} IST.
           </p>}
 
           <div id="telemetry-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="mt-6">
@@ -155,7 +155,7 @@ export default function TelemetryPage() {
 
           <p className="mt-8 text-[12.5px] text-dim">
             Try it: generate some customer activity in the storefront, watch the numbers move here, then{" "}
-            <Link href="/admin" className="text-accent hover:underline">inject a controlled fault</Link> and see the metrics, logs and traces change. TRACE reads these same three signals to detect and investigate incidents.
+            <Link href="/admin" className="text-accent hover:underline">inject a controlled fault</Link> and see the metrics, logs and traces change. ORBIT reads these same three signals to detect and investigate incidents.
           </p>
         </>
       )}

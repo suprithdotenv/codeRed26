@@ -6,7 +6,7 @@ import { Empty, Notice, Problem, Skeleton } from "@/components/ui/primitives";
 import { useExplorerTrace, useExplorerTraces } from "@/lib/hooks";
 import type { ExplorerCoverage, TraceDetail, TraceSpan, TraceSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { CopyButton, Explainer, QueryDetails, fmtUs, pretty, serviceColor, utc } from "./shared";
+import { CopyButton, Explainer, QueryDetails, fmtUs, pretty, serviceColor, ist } from "./shared";
 
 const MIN_MS = [{ id: "", label: "Any duration" }, { id: "10", label: "≥ 10 ms" }, { id: "50", label: "≥ 50 ms" }, { id: "100", label: "≥ 100 ms" }, { id: "500", label: "≥ 500 ms" }];
 
@@ -33,7 +33,7 @@ export function TracesView({ service, status, minMs, health, minutes, start, end
     <div className="space-y-5">
       <Explainer question="How did a request travel through the application?">
         A trace follows one customer request from the moment it reaches the storefront until the last service answers. Each step is a &quot;span&quot;: which service did the work, and for how long.
-        TRACE shows only the parent-child links Jaeger actually recorded. Where a service does not pass the request context along, its spans appear as separate roots and are labelled that way.
+        ORBIT shows only the parent-child links Jaeger actually recorded. Where a service does not pass the request context along, its spans appear as separate roots and are labelled that way.
       </Explainer>
 
       <section className="card flex flex-wrap items-center gap-3 p-4" aria-label="Trace filters">
@@ -48,7 +48,7 @@ export function TracesView({ service, status, minMs, health, minutes, start, end
         </label>
         <label className="flex items-center gap-2 text-[13px] text-muted"><input type="checkbox" className="size-4 accent-[#a8c7fa]" checked={!health} onChange={(e) => onChange({ health: e.target.checked ? null : "1" })} />Hide health-check traces{hidden > 0 && <span className="num text-dim">({hidden} hidden)</span>}</label>
         <span className="ml-auto text-[12.5px] text-dim">
-          {d ? `${shownTraces.length} shown · ${d.searched}${d.capped ? "+" : ""} found by Jaeger for ${d.service} · ${utc(d.start)}–${utc(d.end)} UTC` : "Loading…"}
+          {d ? `${shownTraces.length} shown · ${d.searched}${d.capped ? "+" : ""} found by Jaeger for ${d.service} · ${ist(d.start)}–${ist(d.end)} IST` : "Loading…"}
         </span>
       </section>
       {d?.note && <Notice tone="accent">{d.note}</Notice>}
@@ -88,7 +88,7 @@ function TraceRow({ t, maxUs, selected, onOpen }: { t: TraceSummary; maxUs: numb
             <span className="truncate">{t.root ? `${t.root.service} · ${t.root.operation}` : "unknown root"}</span>
           </span>
           <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-muted">
-            <time dateTime={t.start ?? undefined}>{utc(t.start, true)} UTC</time><span className="id text-dim">{t.trace_id.slice(0, 12)}</span>
+            <time dateTime={t.start ?? undefined}>{ist(t.start, true)} IST</time><span className="id text-dim">{t.trace_id.slice(0, 12)}</span>
             <span>{t.span_count} {t.span_count === 1 ? "span" : "spans"}</span>
             {t.root_count > 1 && <span className="text-warn" title="Spans with no recorded parent">{t.root_count} roots</span>}
           </span>
@@ -154,7 +154,7 @@ function TraceBody({ t, raw, onRaw, hrefFor }: { t: TraceDetail; raw: boolean; o
         {(unlinked.length > 0 || t.root_count > 1) && (
           <p className="mt-2.5 text-[12.5px] text-warn" data-testid="detached-note">
             {t.root_count > 1 ? `${t.root_count} spans have no recorded parent (shown at the top level of the waterfall). ` : ""}
-            {unlinked.length > 0 ? `${unlinked.join(", ")} took part in this trace but ${unlinked.length === 1 ? "has" : "have"} no recorded link to the caller: that service does not pass the request context along, so TRACE does not draw one.` : ""}
+            {unlinked.length > 0 ? `${unlinked.join(", ")} took part in this trace but ${unlinked.length === 1 ? "has" : "have"} no recorded link to the caller: that service does not pass the request context along, so ORBIT does not draw one.` : ""}
           </p>
         )}
       </div>

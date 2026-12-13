@@ -40,12 +40,12 @@ function expOutcome(e: Experiment): { tone: Tone; text: string } {
   return { tone: "neutral", text: "Rolled back" };
 }
 
-/** The latest fault experiments and what TRACE did about each, from the experiment history. */
+/** The latest fault experiments and what ORBIT did about each, from the experiment history. */
 export function ExperimentsFeed() {
   const h = useAdminExperiments(); const items = h.data?.items ?? [];
   return (
     <Card title="Recent experiments" hint={h.data ? `${items.length} in history` : undefined} action={<More href="/admin?tab=history">History</More>}>
-      {h.isError ? <p className="text-[13.5px] text-dim">Unavailable: the experiment history could not be read.</p> : !h.data ? <Skeleton className="h-32" /> : !items.length ? <p className="text-[13.5px] text-muted">No experiment has been run. <Link href="/admin" className="font-semibold text-accent hover:underline">Run one</Link> to watch TRACE detect a real fault.</p> : (
+      {h.isError ? <p className="text-[13.5px] text-dim">Unavailable: the experiment history could not be read.</p> : !h.data ? <Skeleton className="h-32" /> : !items.length ? <p className="text-[13.5px] text-muted">No experiment has been run. <Link href="/admin" className="font-semibold text-accent hover:underline">Run one</Link> to watch ORBIT detect a real fault.</p> : (
         <ul className="divide-y divide-line">{items.slice(0, 4).map((e) => { const o = expOutcome(e); return (
           <li key={e.id} className="py-2.5 first:pt-0 last:pb-0">
             <div className="flex items-baseline justify-between gap-3"><span className="min-w-0 truncate text-[13.5px] font-semibold">{e.label} <span className="font-normal text-muted">on {e.target}</span></span><span className="id shrink-0 text-dim">{e.id}</span></div>

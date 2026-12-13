@@ -25,7 +25,7 @@ export function target(r: Pick<Remediation, "command">): { resource: string | nu
   return { resource: service ? `Deployment/${service}` : null, service, proposed };
 }
 
-/** A rollback TRACE can actually derive: only from the configuration the dry run READ. Otherwise there is none to show. */
+/** A rollback ORBIT can actually derive: only from the configuration the dry run READ. Otherwise there is none to show. */
 export function rollback(r: Pick<Remediation, "command" | "dry_run">): { text: string; derived: boolean } | null {
   const cur = r.dry_run.current as Record<string, unknown> | undefined;
   const t = target(r);

@@ -8,7 +8,7 @@ import { Notice, Problem, Skeleton, Status, type Tone } from "@/components/ui/pr
 import { api, ApiError } from "@/lib/api";
 import { useEvidence, useEvidencePackage, useEvidenceSources, useIncidentMutation } from "@/lib/hooks";
 import type { EvidenceItem, EvidenceSourceInfo, InvestigationView, SourceName } from "@/lib/types";
-import { cn, fmtNum, fmtTime } from "@/lib/utils";
+import { cn, fmtNum, fmtTime, istText } from "@/lib/utils";
 
 const ORDER: SourceName[] = ["prometheus", "loki", "jaeger", "kubernetes"];
 const STATE: Record<EvidenceSourceInfo["state"], { tone: Tone; word: string }> = {
@@ -29,12 +29,12 @@ function panelOf(src: EvidenceSourceInfo, tr: string | null): { kind: PanelKind;
   if (src.records > 0 && (src.queries_failed > 0 || src.state === "partial" || src.state === "sampled"))
     return { kind: "partial", headline: `${b} — partly collected`, tone: "warn", why: `${src.queries - src.queries_failed} of ${src.queries} queries succeeded and returned ${src.records} ${n}; ${src.queries_failed} failed. What was collected is real, but the picture is incomplete.` };
   if (src.records > 0) return { kind: "records", headline: `${b} — ${src.records} ${n}`, tone: "ok", why: `${src.queries} ${src.queries === 1 ? "query" : "queries"} succeeded${svc}${win}.` };
-  if (src.available === false && src.state !== "empty") return { kind: "unavailable", headline: `${b} — source unavailable`, tone: "crit", why: `TRACE could not reach ${b}${src.availability_detail ? `: ${src.availability_detail}` : ""}. Nothing was collected, so this says nothing about the incident.` };
+  if (src.available === false && src.state !== "empty") return { kind: "unavailable", headline: `${b} — source unavailable`, tone: "crit", why: `ORBIT could not reach ${b}${src.availability_detail ? `: ${src.availability_detail}` : ""}. Nothing was collected, so this says nothing about the incident.` };
   if (src.state === "error") return { kind: "failed", headline: `${b} — query failed`, tone: "crit", why: `${b} is reachable, but the query returned an error${src.state_detail ? `: ${src.state_detail}` : ""}. The ${n} may exist; they were not retrieved.` };
   return { kind: "none", headline: `${b} — no matching ${n}`, tone: "neutral", why: `${b} answered, and no ${n} matched this incident${svc}${win}. Zero matching records is a valid result; it does not mean ${b} is broken, and it does not prove nothing happened.` };
 }
 const errMsg = (e: unknown) => (e instanceof ApiError ? e.message : e instanceof Error ? e.message : String(e));
-const range = (a: string | null, b: string | null) => (a && b ? `${fmtTime(a)} to ${fmtTime(b)} UTC` : null);
+const range = (a: string | null, b: string | null) => (a && b ? `${fmtTime(a)} to ${fmtTime(b)}` : null);
 
 /** Records of one source, so the engineer can read exactly what would be sent before sending it. */
 function Inspect({ id, src, records }: { id: string; src: EvidenceSourceInfo; records: EvidenceItem[] }) {
@@ -45,7 +45,7 @@ function Inspect({ id, src, records }: { id: string; src: EvidenceSourceInfo; re
         <ul className="space-y-2.5">{shown.map((r) => (
           <li key={r.evidence_id} className="border-l-2 border-line-strong pl-3 text-[13px]">
             <div className="flex flex-wrap items-center gap-x-2.5 text-[12px] text-dim"><span className="id text-evid">{r.evidence_id}</span><span className="num">{fmtTime(r.timestamp)}</span>{r.service && <span>{r.service}</span>}<span>{r.kind.replace(/_/g, " ")}</span></div>
-            <p className="mt-0.5 line-clamp-3 break-words">{r.content}</p>
+            <p className="mt-0.5 line-clamp-3 break-words">{istText(r.content)}</p>
           </li>))}</ul>
       )}
       {records.length > shown.length && <p className="t-meta mt-2.5">Showing {shown.length} of {records.length}. <Link href={`/incidents/${id}?tab=evidence`} className="text-accent hover:underline">Open all in the Evidence tab</Link>.</p>}
@@ -120,14 +120,13 @@ export function EvidenceSelector({ id }: { id: string }) {
         : d.collecting ? "Evidence is being collected. Sending is possible when it finishes."
           : null;
   const pk = preview.data;
-  const omitted = pk?.package.omitted_evidence ?? 0;
 
   return (
     <section aria-label="Choose evidence to send to Gemini" data-testid="evidence-selector" className="card space-y-4 p-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="flex items-center gap-2 text-[16px] font-semibold"><GeminiSparkle className="size-4 text-ai" />Choose the evidence to send to Gemini</h3>
-          <p className="mt-1 max-w-2xl text-[13.5px] text-muted">TRACE has collected telemetry for this incident. Tick the sources Gemini should see, open any of them to read the records, then send. Sources you leave out are not sent, and Gemini is told they were left out rather than empty.</p>
+          <p className="mt-1 max-w-2xl text-[13.5px] text-muted">ORBIT has collected telemetry for this incident. Tick the sources Gemini should see, open any of them to read the records, then send. Sources you leave out are not sent, and Gemini is told they were left out rather than empty.</p>
         </div>
         <div className="flex gap-2" role="group" aria-label="Select sources">
           <button type="button" className="btn btn-secondary h-9 px-3 text-[13px]" onClick={() => setPicked(new Set(ORDER))} data-testid="select-all">Select all</button>
@@ -138,12 +137,12 @@ export function EvidenceSelector({ id }: { id: string }) {
       {blocked && (
         <div role="alert" data-testid="gemini-blocked" className="flex gap-3 rounded-xl border border-warn/40 bg-warn-soft p-4">
           <ShieldOff className="mt-0.5 size-5 shrink-0 text-warn" />
-          <div className="text-[13.5px]"><b className="font-semibold text-warn">Gemini is BLOCKED.</b> {d.gemini.detail}. TRACE does not simulate a Gemini answer. You can still read the evidence below; it is shown exactly as collected.</div>
+          <div className="text-[13.5px]"><b className="font-semibold text-warn">Gemini is BLOCKED.</b> {d.gemini.detail}. ORBIT does not simulate a Gemini answer. You can still read the evidence below; it is shown exactly as collected.</div>
         </div>
       )}
       {d.simulated_scenario && <div role="note" data-testid="simulated-banner" className="rounded-xl border border-warn/40 bg-warn-soft px-4 py-3 text-[13.5px]"><b className="font-semibold text-warn">SIMULATED SCENARIO: {d.simulated_scenario}.</b> The records below are synthetic and were not read from live telemetry. Gemini is still the real model and sees only what is shown here.</div>}
-      {!blocked && <p className="text-[13px] text-muted" data-testid="gemini-ready">Gemini is configured{d.gemini.model ? <> (<span className="id">{d.gemini.model}</span>)</> : null}. The key stays on the TRACE server and is never sent to this page.</p>}
-      {d.stale && d.collected_at && <Notice tone="warn" icon={AlertTriangle}>New alerts arrived after the last collection ({fmtTime(d.collected_at)} UTC). Collect again to include them.</Notice>}
+      {!blocked && <p className="text-[13px] text-muted" data-testid="gemini-ready">Gemini is configured{d.gemini.model ? <> (<span className="id">{d.gemini.model}</span>)</> : null}. The key stays on the ORBIT server and is never sent to this page.</p>}
+      {d.stale && d.collected_at && <Notice tone="warn" icon={AlertTriangle}>New alerts arrived after the last collection ({fmtTime(d.collected_at)}). Collect again to include them.</Notice>}
 
       <ul className="grid gap-3 md:grid-cols-2" aria-label="Telemetry sources">
         {d.sources.map((src) => <SourceCard key={src.source} id={id} src={src} checked={selected.includes(src.source)} onToggle={() => toggle(src.source)} records={records.filter((r) => r.source === src.source)} />)}
@@ -157,7 +156,6 @@ export function EvidenceSelector({ id }: { id: string }) {
             <span className="text-dim"> · {fmtNum(pk.package_chars / 1000, 1)}k of {fmtNum(pk.max_prompt_chars / 1000, 0)}k characters</span>
             {pk.package.correlations.length > 0 && <span className="text-dim"> · {pk.package.correlations.length} log/trace correlation{pk.package.correlations.length === 1 ? "" : "s"} by trace id</span>}
             {pk.package.not_selected_sources.length > 0 && <div className="t-meta mt-1">Not sent: {pk.package.not_selected_sources.join(", ")}. Gemini is told these were not provided.</div>}
-            {omitted > 0 && <div className="mt-1 text-warn" data-testid="omitted-warning">{omitted} lower-relevance record{omitted === 1 ? "" : "s"} do not fit the size limit and are left out ({Object.entries(pk.package.omitted_by_source).map(([k, v]) => `${k} ${v}`).join(", ")}). Deselect a source to make room.</div>}
           </>
         )}
       </div>

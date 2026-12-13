@@ -4,7 +4,7 @@ import { goVia, noHorizontalOverflow, settle } from "./helpers";
 test("Mobile: navigation opens and reaches every area", async ({ page, viewport }) => {
   test.setTimeout(150_000);   // visits five pages; System waits on live telemetry checks
   test.skip((viewport?.width ?? 1000) >= 700, "phone layout only");
-  for (const [cat, label, url] of [["Investigate", "Incidents", /\/incidents$/], ["Investigate", "Investigations", /\/investigations$/], ["Observe", "Services", /\/services$/], ["Experiment", "Experiments", /\/admin$/], ["System", "System health", /\/system$/]] as const) {
+  for (const [cat, label, url] of [["Investigate", "Incidents", /\/incidents$/], ["Observe", "Services", /\/services$/], ["Experiment", "Experiments", /\/admin$/], ["System", "System health", /\/system$/]] as const) {
     await page.goto("/");
     await settle(page);
     await goVia(page, cat, label);

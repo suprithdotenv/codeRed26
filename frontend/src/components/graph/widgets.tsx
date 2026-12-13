@@ -83,7 +83,7 @@ export function IncidentTimeline({ inc, incidents, labels, onPick }: { inc?: Inc
   void incidents;
   return (
     <section className="card flex min-h-0 flex-col px-4 py-3" aria-label="Incident timeline">
-      <div className="mb-2.5 flex items-center justify-between"><h2 className="flex items-center gap-2 text-[15px] font-bold"><Waves className="size-[18px] text-accent" />Incident Timeline{inc && <span className="font-medium text-dim">· {inc.id}</span>}<span className="text-[11.5px] font-medium text-dim">UTC</span></h2>
+      <div className="mb-2.5 flex items-center justify-between"><h2 className="flex items-center gap-2 text-[15px] font-bold"><Waves className="size-[18px] text-accent" />Incident Timeline{inc && <span className="font-medium text-dim">· {inc.id}</span>}<span className="text-[11.5px] font-medium text-dim">IST</span></h2>
         <Link href={inc ? `/incidents/${inc.id}` : "/incidents"} className="flex items-center gap-1 text-[13px] font-semibold text-accent hover:underline">View all<ArrowRight className="size-3.5" /></Link></div>
       {!inc && !ov.data ? <Skeleton className="h-28" /> : rows.length === 0 ? <p className="py-4 text-[13.5px] text-muted">Nothing has alerted recently.</p> : (
         <ol className="relative min-h-0 space-y-1 overflow-y-auto pr-1 before:absolute before:bottom-2 before:left-[3.5px] before:top-2 before:w-px before:bg-line">

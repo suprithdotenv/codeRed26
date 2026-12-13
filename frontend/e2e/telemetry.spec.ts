@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 import { apiJson, goVia, noHorizontalOverflow, settle, watch } from "./helpers";
 
 // Live Telemetry Explorer. These tests run against the real Prometheus, Loki and Jaeger behind the local cluster and compare what
-// the page shows with what the backend (and, for replicas, the Kubernetes API through TRACE) returns. Tests marked "isolated"
+// the page shows with what the backend (and, for replicas, the Kubernetes API through ORBIT) returns. Tests marked "isolated"
 // feed the page fixed API responses on purpose, to reach states (a source that is down, a running experiment) that the healthy
 // system is not in; they never count as proof that an integration works.
 
@@ -30,7 +30,7 @@ test.describe("navigation and overview", () => {
     expect(problems).toEqual([]);
   });
 
-  test("the browser only talks to TRACE: no source URL or credential reaches it", async ({ page }) => {
+  test("the browser only talks to ORBIT: no source URL or credential reaches it", async ({ page }) => {
     const bodies: string[] = [];
     const hosts = new Set<string>();
     page.on("request", (r) => hosts.add(new URL(r.url()).host));
@@ -282,7 +282,7 @@ test.describe("failure and empty states (isolated: fixed responses)", () => {
     await page.route("**/api/v1/topology", (r) => r.continue());
     await page.goto("/telemetry");
     await settle(page);
-    await expect(page.getByText("Could not reach the TRACE backend")).toBeVisible();
+    await expect(page.getByText("Could not reach the ORBIT backend")).toBeVisible();
     expect(await page.locator("body").innerText()).not.toMatch(/Application error|Unhandled Runtime Error/);
   });
 

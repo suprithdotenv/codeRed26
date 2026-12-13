@@ -15,7 +15,7 @@ import { useAdminExperiments, useDecisions, useEvidence, useEvidenceSources, use
 import { SOURCE_LABEL } from "@/lib/graph";
 import { isActive } from "@/lib/incident";
 import { sourceChipText, type Alert, type IncidentDetail } from "@/lib/types";
-import { ago, cn, fmtNum, fmtTime, span } from "@/lib/utils";
+import { ago, cn, fmtNum, fmtTime, span, istText } from "@/lib/utils";
 
 type Tab = "summary" | "timeline" | "evidence";
 const KIND_DOT: Record<string, string> = { alert: "bg-crit", metric: "bg-accent", log: "bg-evid", trace: "bg-ai", event: "bg-warn-bright" };
@@ -28,14 +28,14 @@ function Timeline({ id }: { id: string }) {
   const items = [...t.data.items].sort((a, b) => a.at.localeCompare(b.at));
   if (!items.length) return <Empty icon={ListOrdered} title="Nothing on the timeline yet">Alerts and collected evidence appear here as they are stored.</Empty>;
   return (
-    <Card title="Timeline (UTC)" hint={`${items.length} stored events, oldest first`}>
+    <Card title="Timeline (IST)" hint={`${items.length} stored events, oldest first`}>
       <ol className="relative space-y-4 border-l-2 border-line pl-5">
         {items.map((e, n) => (
           <li key={`${e.at}${n}`} className="relative">
             <span className={cn("absolute -left-[27px] top-1.5 size-3 rounded-full ring-4 ring-surface", KIND_DOT[e.kind] ?? "bg-line-strong")} />
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-dim"><span className="num text-muted">{fmtTime(e.at, true)}</span><span>{ago(e.at)}</span><span className="rounded-full bg-tint px-2 py-0.5 font-semibold capitalize text-muted">{e.kind}</span><span>{e.source}</span>{e.service && <Link href={`/services/${e.service}`} className="font-medium text-accent hover:underline">{e.service}</Link>}</div>
             <div className="mt-1 text-[14px] font-semibold">{e.title}</div>
-            {e.content && <p className="mt-0.5 line-clamp-3 whitespace-pre-line break-words text-[13px] text-muted">{e.content}</p>}
+            {e.content && <p className="mt-0.5 line-clamp-3 whitespace-pre-line break-words text-[13px] text-muted">{istText(e.content)}</p>}
             {e.evidence_id && <div className="mt-1 flex items-center gap-2 text-[12.5px]"><Link href={`/incidents/${id}?tab=evidence`} className="id text-evid hover:underline">{e.evidence_id}</Link><CopyId id={e.evidence_id} /></div>}
           </li>))}
       </ol>
@@ -43,7 +43,7 @@ function Timeline({ id }: { id: string }) {
   );
 }
 const ROLE = { origin: "Likely origin", downstream_symptom: "Downstream symptom", independent: "Independent" } as const;
-const TRIGGER = (a: Alert) => (a.prometheus_alert ? `Prometheus alert ${a.prometheus_alert}${a.rule ? ` (${a.rule})` : ""}` : a.trigger === "critical_rule" ? `TRACE rule${a.rule ? `: ${a.rule}` : ""}` : a.trigger === "statistical" ? "Unusual compared with the last hour" : "Reported manually");
+const TRIGGER = (a: Alert) => (a.prometheus_alert ? `Prometheus alert ${a.prometheus_alert}${a.rule ? ` (${a.rule})` : ""}` : a.trigger === "critical_rule" ? `ORBIT rule${a.rule ? `: ${a.rule}` : ""}` : a.trigger === "statistical" ? "Unusual compared with the last hour" : "Reported manually");
 
 function Alerts({ alerts }: { alerts: Alert[] }) {
   const [all, setAll] = useState(false);
@@ -51,7 +51,7 @@ function Alerts({ alerts }: { alerts: Alert[] }) {
   return (
     <div className="overflow-x-auto">
       <table className="tbl min-w-[620px]">
-        <thead><tr><th>Time (UTC)</th><th>Service</th><th>What changed</th><th>Why it fired</th></tr></thead>
+        <thead><tr><th>Time (IST)</th><th>Service</th><th>What changed</th><th>Why it fired</th></tr></thead>
         <tbody>{shown.map((a) => (
           <tr key={a.id}>
             <td className="num whitespace-nowrap text-muted">{fmtTime(a.detected_at)}</td>
@@ -124,7 +124,7 @@ export default function IncidentPage({ params }: { params: Promise<{ id: string 
         <dl className="grid gap-x-8 gap-y-3 text-[14px] sm:grid-cols-2 lg:grid-cols-4">
           <div><dt className="text-[12px] font-semibold uppercase tracking-wide text-dim">Alert</dt><dd className="mt-1 break-words font-medium">{first ? (first.prometheus_alert ?? first.rule ?? first.metric) : "—"}</dd></div>
           <div><dt className="text-[12px] font-semibold uppercase tracking-wide text-dim">Alerting service</dt><dd className="mt-1 font-medium"><Link href={`/services/${i.service}?i=${id}`} className="hover:text-accent">{i.service}</Link></dd></div>
-          <div><dt className="text-[12px] font-semibold uppercase tracking-wide text-dim">Detected</dt><dd className="num mt-1">{fmtTime(i.first_detected_at, true)} UTC <span className="text-dim">({ago(i.first_detected_at)})</span></dd></div>
+          <div><dt className="text-[12px] font-semibold uppercase tracking-wide text-dim">Detected</dt><dd className="num mt-1">{fmtTime(i.first_detected_at, true)} <span className="text-dim">({ago(i.first_detected_at)})</span></dd></div>
           <div><dt className="text-[12px] font-semibold uppercase tracking-wide text-dim">Evidence available</dt><dd className="mt-1 flex flex-wrap gap-1.5" data-testid="summary-sources">{src.data?.sources.length ? src.data.sources.map((x) => <span key={x.source} className={cn("rounded-full border px-2 py-0.5 text-[12.5px]", x.records ? "border-evid/30 bg-evid-soft text-evid" : "border-line text-dim")}>{sourceChipText(x, SOURCE_LABEL[x.source].short)}</span>) : <span className="text-dim">{src.isLoading ? "checking…" : "none collected"}</span>}</dd></div>
         </dl>
         {!done && <p className="t-meta mt-3" data-testid="no-conclusion-yet">The service named here is where the alert came from. It is not a root-cause finding: that comes from the Gemini investigation below.</p>}

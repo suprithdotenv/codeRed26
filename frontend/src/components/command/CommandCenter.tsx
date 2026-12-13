@@ -84,7 +84,7 @@ export function CommandCenter() {
   const newAlerts = useNewIds(ov.data ? alerts.map((a) => a.key) : undefined);
   const newIncidents = useNewIds(incidents.data ? active.map((i) => i.id) : undefined);
 
-  if (topo.isError) return <Problem title="Could not load the system" error={topo.error}>The Overview needs the topology from the TRACE API.</Problem>;
+  if (topo.isError) return <Problem title="Could not load the system" error={topo.error}>The Overview needs the topology from the ORBIT API.</Problem>;
 
   const o = ov.data;
   const unknownAll = nodes.length > 0 && count("unknown") === nodes.length;
@@ -117,7 +117,7 @@ export function CommandCenter() {
       <div className={cn("h-1", incLive ? "bg-crit" : inc ? "bg-warn-bright" : "bg-ok-bright")} aria-hidden />
       <div className="p-5">
         {!incidents.data ? (incidents.isError ? <p className="text-[14px] text-dim">Incidents could not be read from the API.</p> : <Skeleton className="h-28" />) : !inc ? (
-          <p className="text-[14.5px] text-muted" data-testid="no-incident">{incId ? "Loading…" : `No open incident. TRACE is watching ${nodes.length || "every"} services and opens one when an alert arrives.`}</p>
+          <p className="text-[14.5px] text-muted" data-testid="no-incident">{incId ? "Loading…" : `No open incident. ORBIT is watching ${nodes.length || "every"} services and opens one when an alert arrives.`}</p>
         ) : (
           <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
             <div className="min-w-0 max-w-[820px]">
@@ -127,14 +127,14 @@ export function CommandCenter() {
               <dl className="mt-3 grid gap-x-8 gap-y-1.5 text-[13.5px] sm:grid-cols-2">
                 <div className="flex gap-2"><dt className="w-28 shrink-0 text-dim">Alert</dt><dd className="min-w-0 truncate">{first ? `${first.prometheus_alert ?? first.rule ?? first.metric}` : "—"}</dd></div>
                 <div className="flex gap-2"><dt className="w-28 shrink-0 text-dim">{inc.alerting_services.length > 1 ? "Alerting services" : "Alerting service"}</dt><dd className="flex flex-wrap gap-x-2">{inc.alerting_services.map((x, k) => <Link key={x} href={href(x)} className="font-medium hover:text-accent">{nodes.find((n) => n.id === x)?.label ?? x}{k < inc.alerting_services.length - 1 ? "," : ""}</Link>)}</dd></div>
-                <div className="flex gap-2"><dt className="w-28 shrink-0 text-dim">Detected</dt><dd className="num">{fmtTime(inc.first_detected_at)} UTC <span className="text-dim">({ago(inc.first_detected_at)})</span></dd></div>
+                <div className="flex gap-2"><dt className="w-28 shrink-0 text-dim">Detected</dt><dd className="num">{fmtTime(inc.first_detected_at)} <span className="text-dim">({ago(inc.first_detected_at)})</span></dd></div>
                 <div className="flex gap-2"><dt className="w-28 shrink-0 text-dim">Alerts</dt><dd className="num">{inc.alert_count}</dd></div>
               </dl>
               <div className="mt-3 flex flex-wrap items-center gap-2 text-[13px]" data-testid="incident-sources">
                 <span className="text-dim">Evidence:</span>
                 {srcs.length ? srcs.map((s) => <span key={s.source} className={cn("rounded-full border px-2.5 py-0.5", s.records ? "border-evid/30 bg-evid-soft text-evid" : "border-line text-dim")}>{sourceChipText(s, SOURCE_LABEL[s.source].short)}</span>) : <span className="text-dim">{srcQ.isLoading ? "checking…" : "none collected"}</span>}
               </div>
-              {top && <p className="mt-3 rounded-lg bg-ai-soft/60 px-3.5 py-2.5 text-[13.5px]" data-testid="main-conclusion"><b className="font-semibold text-ai">Gemini’s conclusion:</b> {top.cause} <span className="text-dim">(confidence {top.confidence}, a hypothesis)</span></p>}
+              {top && <p className="mt-3 rounded-lg bg-ai-soft/60 px-3.5 py-2.5 text-[13.5px]" data-testid="main-conclusion"><b className="font-semibold text-ai">Likely cause:</b> {top.cause} <span className="text-dim">(confidence {top.confidence})</span></p>}
             </div>
             <div className="flex w-full shrink-0 flex-wrap items-center gap-2.5 sm:w-auto">
               {inc.recovery_status === "recovered" && isActive(inc) && <ResolveIncident id={inc.id} className="btn btn-primary h-11 rounded-xl px-5 text-[14.5px] font-semibold" onResolved={(refresh) => { if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) refresh(); else setLeaving({ id: inc.id, refresh }); }} />}

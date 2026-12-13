@@ -6,7 +6,7 @@ import { useEvidence, useIncidents, useTopology } from "@/lib/hooks";
 import { SOURCE_LABEL } from "@/lib/graph";
 import { ago, cn } from "@/lib/utils";
 
-/** Search over what TRACE actually holds: services, incidents, and (with an incident open on the map) its retrieved evidence.
+/** Search over what ORBIT actually holds: services, incidents, and (with an incident open on the map) its retrieved evidence.
  *  Choosing a result opens it in the Command Center. It does not answer free-form questions. */
 export function GlobalSearch({ className, autoFocus, onDone }: { className?: string; autoFocus?: boolean; onDone?: () => void }) {
   const router = useRouter(); const path = usePathname(); const q = useSearchParams();

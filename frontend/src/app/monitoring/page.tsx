@@ -35,7 +35,7 @@ export default function MonitoringPage() {
   return (
     <>
       <PageHead title="Monitoring"
-        lede="Live metrics from Prometheus for every service. TRACE flags a value when it is unusual compared with the past hour, or when it crosses a hard limit."
+        lede="Live metrics from Prometheus for every service. ORBIT flags a value when it is unusual compared with the past hour, or when it crosses a hard limit."
         meta={w && <span>{w.state === "running" ? `Checked ${ago(w.last_success_at)}, every ${w.interval_seconds} seconds` : w.state === "stale" ? "The worker has stopped reporting" : "The worker has not started"}</span>} />
       {mon.error && <div className="mb-6"><Problem title="Monitoring data unavailable" error={mon.error} /></div>}
       {mon.data?.problems.length ? <div className="mb-6"><Notice>Prometheus reported problems: {mon.data.problems.join("; ")}</Notice></div> : null}

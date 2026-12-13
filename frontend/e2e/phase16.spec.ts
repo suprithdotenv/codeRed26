@@ -49,7 +49,7 @@ test("MOCKED: a recommendation with no command is guidance the engineer can appr
   await page.goto(`/incidents/${c!.id}`); await settle(page);
   await expect(page.getByTestId("reco-action")).toHaveText("Review the readiness probe settings");
   await expect(page.getByText("Guidance: no command to run")).toBeVisible();
-  await expect(page.getByTestId("exec-panel")).toHaveCount(0);                              // nothing for TRACE to run
+  await expect(page.getByTestId("exec-panel")).toHaveCount(0);                              // nothing for ORBIT to run
   await expect(page.getByTestId("rem-blocked")).toHaveCount(0);                             // and nothing "blocked"
 });
 

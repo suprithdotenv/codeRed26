@@ -6,7 +6,7 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 import { useAdminCluster, useService, useSeries } from "@/lib/hooks";
 import { SOURCE_LABEL } from "@/lib/graph";
 import type { EvidenceItem, IncidentSummary, InvestigationView, ServiceNode, SourceName, Topology } from "@/lib/types";
-import { ago, cn, fmtNum, fmtTime } from "@/lib/utils";
+import { ago, cn, fmtNum, fmtTime, istIso, istText } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/primitives";
 import { Delta } from "./widgets";
 
@@ -47,7 +47,7 @@ export function EvidenceList({ items }: { items: EvidenceItem[] }) {
             <button type="button" aria-expanded={on} onClick={() => setOpen(on ? null : e.evidence_id)} className="flex w-full items-start gap-2 py-2.5 text-left">
               <ChevronRight className={cn("mt-0.5 size-3.5 shrink-0 text-dim transition-transform", on && "rotate-90")} />
               <span className="min-w-0 flex-1"><span className="t-meta num block">{fmtTime(e.timestamp)} · {SOURCE_LABEL[e.source].short}</span>
-                <span className={cn("block text-[13.5px] [overflow-wrap:anywhere]", !on && "line-clamp-2")}>{e.content}</span></span>
+                <span className={cn("block text-[13.5px] [overflow-wrap:anywhere]", !on && "line-clamp-2")}>{istText(e.content)}</span></span>
             </button>
             {on && (
               <div className="space-y-1.5 pb-3 pl-[22px] text-[12.5px] text-muted">
@@ -139,15 +139,15 @@ export function ContextPanel(p: {
         {tab === "overview" && (
           <div className="space-y-4">
             <div>
-              <div className="h-[100px]" role="img" title={`Error rate from Prometheus span metrics, last ${span}, UTC${p.minutes > 120 ? ". Per-service history is limited to two hours." : ""}`} aria-label={`Error rate for ${svc.label}, last ${span}`}>
+              <div className="h-[100px]" role="img" title={`Error rate from Prometheus span metrics, last ${span}, IST${p.minutes > 120 ? ". Per-service history is limited to two hours." : ""}`} aria-label={`Error rate for ${svc.label}, last ${span}`}>
                 {err.isLoading ? <Skeleton className="h-full" /> : err.data?.state === "OK" && pts.length > 1 ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart data={pts} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
                       <defs><linearGradient id="errfill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#ef4444" stopOpacity={0.3} /><stop offset="100%" stopColor="#ef4444" stopOpacity={0.03} /></linearGradient></defs>
                       <CartesianGrid stroke="#e0e8ea" vertical={false} />
-                      <XAxis dataKey="t" tickFormatter={(t: string) => t.slice(11, 16)} tick={{ fontSize: 11, fill: "#54686e" }} axisLine={false} tickLine={false} minTickGap={36} />
+                      <XAxis dataKey="t" tickFormatter={(t: string) => istIso(t).slice(11, 16)} tick={{ fontSize: 11, fill: "#54686e" }} axisLine={false} tickLine={false} minTickGap={36} />
                       <YAxis tickFormatter={(v: number) => `${+v.toFixed(v < 1 ? 2 : 1)}%`} tick={{ fontSize: 11, fill: "#54686e" }} axisLine={false} tickLine={false} width={48} tickCount={3} domain={[0, (m: number) => Math.max(0.1, m)]} />
-                      <Tooltip formatter={(v) => [`${fmtNum(Number(v), 2)}%`, "Error rate"]} labelFormatter={(t) => `${String(t).slice(11, 16)} UTC`} contentStyle={{ borderRadius: 10, border: "1px solid #e0e8ea", fontSize: 12 }} />
+                      <Tooltip formatter={(v) => [`${fmtNum(Number(v), 2)}%`, "Error rate"]} labelFormatter={(t) => `${istIso(String(t)).slice(11, 16)} IST`} contentStyle={{ borderRadius: 10, border: "1px solid #e0e8ea", fontSize: 12 }} />
                       <Area type="monotone" dataKey="v" stroke="#ef4444" strokeWidth={2} fill="url(#errfill)" isAnimationActive={false} dot={false} />
                     </AreaChart>
                   </ResponsiveContainer>
@@ -196,7 +196,7 @@ export function ContextPanel(p: {
         <div className="rounded-2xl border border-[#e2d6f7] bg-ai-soft p-3">
           <div className="flex items-center gap-2"><Sparkles className="size-4 text-ai" strokeWidth={2.2} />
             <b className="whitespace-nowrap text-[13.5px]">{top ? "AI Insights" : "Suspected cause"}</b>
-            <span className="rounded-md bg-white/70 px-1.5 py-0.5 text-[10.5px] font-semibold text-ai" title={top ? undefined : ("Derived from alerts and the dependency map; not an AI result. " + (p.investigation && !p.investigation.ai.available ? "No model is configured, so TRACE proposes no AI causes and simulates none." : "No investigation has run for this incident yet."))}>{top ? (verdict ?? "Not verified") : "Structural"}</span>
+            <span className="rounded-md bg-white/70 px-1.5 py-0.5 text-[10.5px] font-semibold text-ai" title={top ? undefined : ("Derived from alerts and the dependency map; not an AI result. " + (p.investigation && !p.investigation.ai.available ? "No model is configured, so ORBIT proposes no AI causes and simulates none." : "No investigation has run for this incident yet."))}>{top ? (verdict ?? "Not verified") : "Structural"}</span>
             {incident && <Link href={`/incidents/${incident.id}?tab=investigation`} className="ml-auto rounded-lg bg-[#0e7570] px-3 py-1 text-[12px] font-semibold text-white hover:bg-[#0a5c58]">Investigate</Link>}</div>
           <p className="mt-1.5 line-clamp-2 text-[12.5px] leading-snug text-fg" title={top ? top.cause : undefined}>{top ? top.cause : incident ? (p.incidentIsOrigin ? `${svc.label} is the deepest alerting service in the call chain of ${incident.id}, so it is the structural suspect. This comes from alerts and the dependency map, not proof.` : `${svc.label} is alerting alongside ${incident.id}. The structural suspect for it is ${label(incident.service)}, from alerts and the dependency map, not proof.`) : svc.health === "healthy" ? `${svc.label} is healthy. No alert is open on it.` : svc.health_reason}</p>
           

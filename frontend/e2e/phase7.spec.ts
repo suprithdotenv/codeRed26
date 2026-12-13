@@ -8,7 +8,7 @@ import { apiJson, noHorizontalOverflow, settle, watch } from "./helpers";
 // a missing key). A MOCKED test is never evidence that an integration works.
 
 /** The first OPEN incident (the Overview only shows open ones) whose investigation is in `status`. */
-/** `validated`: only an investigation TRACE accepts (nothing contradicted, no invented references, a named service); the map draws nothing for a rejected one, by design. */
+/** `validated`: only an investigation ORBIT accepts (nothing contradicted, no invented references, a named service); the map draws nothing for a rejected one, by design. */
 async function incidentWith(status: string, validated = false) {
   const items = (await apiJson("/incidents")).items.filter((i: any) => !["resolved", "rejected"].includes(i.status));
   for (const i of items) {
@@ -208,7 +208,7 @@ test.describe("LIVE: incident page investigation workspace", () => {
     await page.getByTestId("toggle-detail").click();        // the report opens as a summary; these sections are the detailed report
     await expect(page.getByTestId("inv-root-cause")).toContainText(top.cause);
     await expect(page.getByTestId("rc-confidence")).toContainText(new RegExp(top.confidence, "i"));
-    await expect(page.getByTestId("inv-root-cause")).toContainText(/Hypothesis, not confirmed|Confirmed by an engineer|Cause not established|Inconclusive|Contradicted by evidence/);
+    await expect(page.getByTestId("inv-root-cause")).toContainText(/Likely cause|Confirmed by an engineer|Under review|Preliminary finding|Rejected by an engineer/);
     await expect(page.getByTestId("impact")).toBeVisible();
     await expect(page.getByTestId("report-headline")).toHaveText(top.cause);
     for (const t of ["sec-summary", "inv-root-cause", "sec-evidence", "sec-propagation", "impact", "sec-alternatives", "sec-gaps", "sec-actions"]) await expect(page.getByTestId(t)).toBeVisible();

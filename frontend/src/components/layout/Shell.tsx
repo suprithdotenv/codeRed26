@@ -10,7 +10,7 @@ export function Logo({ className }: { className?: string }) {
   return (
     <span className={cn("flex items-center gap-2.5", className)}>
       <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-[#2bc4b4] to-[#14857f] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.18)]"><AudioWaveform className="size-5 text-white" strokeWidth={2.4} /></span>
-      <span className="text-[19px] font-extrabold tracking-tight text-white">TRACE</span>
+      <span className="text-[19px] font-extrabold tracking-tight text-white">ORBIT</span>
     </span>
   );
 }

@@ -81,7 +81,7 @@ test("Investigations: welcome screen, suggestion cards and composer behave as sp
   await expect(cards).toHaveCount(4);
   for (const t of ["Find root cause", "Analyse service health", "Investigate deployment", "Compare hypotheses"]) await expect(cards.filter({ hasText: t })).toHaveCount(1);
 
-  const box = main.getByLabel("Ask TRACE to investigate an incident");
+  const box = main.getByLabel("Ask ORBIT to investigate an incident");
   const send = main.getByRole("button", { name: "Send" });
   await expect(send).toBeDisabled();                                   // empty
   await box.fill("first line");

@@ -30,7 +30,7 @@ function Tile({ spec, service, metrics }: { spec: (typeof METRICS)[number]; serv
   const m = spec.key ? metrics?.find((x) => x.name === spec.key) : undefined;
   const s = useSeries(service, spec.id ?? "", 60);
   const pts = spec.id && s.data?.points?.length ? s.data.points.map((p) => ({ v: p.v })) : [];
-  const reason = !spec.key ? "TRACE measures p95 only" : m?.unavailable_reason ?? "No samples returned";
+  const reason = !spec.key ? "ORBIT measures p95 only" : m?.unavailable_reason ?? "No samples returned";
   return (
     <div className="card flex flex-col p-4" data-metric={spec.label}>
       <div className="text-[13px] font-semibold text-muted">{spec.label}</div>
@@ -106,7 +106,7 @@ export function ServiceDetail({ id }: { id: string }) {
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card title="Pods" hint="Read from the Kubernetes cluster.">
-          {!cluster.data ? (cluster.isError ? <p className="text-[14px] text-dim">Unavailable: the cluster could not be read.</p> : <Skeleton className="h-24" />) : !k ? <p className="text-[14px] text-dim">Unavailable: this service is not a Kubernetes workload TRACE can see.</p> : (
+          {!cluster.data ? (cluster.isError ? <p className="text-[14px] text-dim">Unavailable: the cluster could not be read.</p> : <Skeleton className="h-24" />) : !k ? <p className="text-[14px] text-dim">Unavailable: this service is not a Kubernetes workload ORBIT can see.</p> : (
             <>
               <p className="mb-2 text-[14px]"><b>{k.available} of {k.desired}</b> ready · {k.restarts ? `${k.restarts} restart${k.restarts === 1 ? "" : "s"}` : "no restarts"}</p>
               <ul className="divide-y divide-line rounded-xl border border-line">{k.pods.map((p) => (
@@ -129,7 +129,7 @@ export function ServiceDetail({ id }: { id: string }) {
 
       <section aria-label="Evidence" className="space-y-5">
         <div><h2 className="text-[19px] font-bold">Evidence for this service</h2>
-          <p className="text-[13.5px] text-muted">TRACE collects logs, traces, metrics and cluster events when it investigates an incident. These are the records retrieved for this service{incs.length ? <>, from {incs.map((x, i) => <span key={x}>{i ? ", " : ""}<Link href={`/incidents/${x}?tab=evidence`} className="font-semibold text-accent hover:underline">{x}</Link></span>)}</> : ""}. There is no live log tail.</p></div>
+          <p className="text-[13.5px] text-muted">ORBIT collects logs, traces, metrics and cluster events when it investigates an incident. These are the records retrieved for this service{incs.length ? <>, from {incs.map((x, i) => <span key={x}>{i ? ", " : ""}<Link href={`/incidents/${x}?tab=evidence`} className="font-semibold text-accent hover:underline">{x}</Link></span>)}</> : ""}. There is no live log tail.</p></div>
         {evLoading ? <Skeleton className="h-32" /> : (
           <div className="grid gap-5 lg:grid-cols-2 [&>*]:min-w-0">
             <Card title={`Recent logs (${logs.length})`}>{logs.length ? <EvidenceList items={logs} /> : <p className="text-[14px] text-dim">Unavailable: no log lines have been retrieved for this service{evidence.length ? "" : ", because no investigation has collected evidence for it yet"}.</p>}</Card>

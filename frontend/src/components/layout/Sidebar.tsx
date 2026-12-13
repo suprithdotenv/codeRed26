@@ -21,7 +21,7 @@ export const CATEGORIES: Category[] = [
     { href: "/", label: "Overview", icon: LayoutGrid }, { href: "/services", label: "Services", icon: Box },
     { href: "/monitoring", label: "Monitoring", icon: AudioWaveform }, { href: "/telemetry", label: "Telemetry", icon: Activity }] },
   { id: "investigate", label: "Investigate", icon: GeminiSparkle, items: [
-    { href: "/incidents", label: "Incidents", icon: ShieldAlert }, { href: "/investigations", label: "Investigations", icon: GeminiSparkle },
+    { href: "/incidents", label: "Incidents", icon: ShieldAlert },
     { href: "/evidence", label: "Evidence", icon: FileSearch }] },
   // Settings is the fixed item at the bottom, so it is not repeated here. System health keeps /system reachable.
   { id: "system", label: "System", icon: Server, items: [
@@ -29,7 +29,7 @@ export const CATEGORIES: Category[] = [
     { href: "/evaluations", label: "Evaluation", icon: ClipboardCheck }] },
 ];
 const SETTINGS: Item = { href: "/settings", label: "Settings", icon: Settings };
-/** Fault experiments test TRACE itself. They are deliberately NOT one of the investigation categories above: they sit apart, with Settings, as their own workspace. */
+/** Fault experiments test ORBIT itself. They are deliberately NOT one of the investigation categories above: they sit apart, with Settings, as their own workspace. */
 const LAB: Item = { href: "/admin", label: "Experiments", icon: FlaskConical };
 
 const matches = (path: string, href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(href + "/"));
@@ -69,9 +69,9 @@ export function Sidebar({ path, expanded: wide, onExpandedChange, mobile, onClos
       <div className={cn("flex h-16 shrink-0 items-center", expanded ? "justify-between px-4" : "justify-center")}>
         {expanded ? (
           <>
-            <Link href="/" onClick={picked} className="flex min-w-0 items-center gap-2.5 rounded-xl outline-offset-2" aria-label="TRACE, Overview">
+            <Link href="/" onClick={picked} className="flex min-w-0 items-center gap-2.5 rounded-xl outline-offset-2" aria-label="ORBIT, Overview">
               <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#2bc4b4] to-[#147D78] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.18)]"><AudioWaveform className="size-5 text-white" strokeWidth={2.4} /></span>
-              <span className="min-w-0 whitespace-nowrap leading-tight"><span className="block text-[17px] font-extrabold tracking-tight">TRACE</span><span className="block text-[11.5px] font-medium text-[#9BB9BF]">Incident Intelligence</span></span>
+              <span className="min-w-0 whitespace-nowrap leading-tight"><span className="block text-[17px] font-extrabold tracking-tight">ORBIT</span><span className="block text-[11.5px] font-medium text-[#9BB9BF]">Incident Intelligence</span></span>
             </Link>
             <button type="button" onClick={collapse} aria-label={mobile ? "Close navigation" : "Collapse sidebar"} title={mobile ? "Close" : "Collapse sidebar"}
               className="grid size-9 shrink-0 place-items-center rounded-lg text-[#A8C5CB] transition-colors hover:bg-white/10 hover:text-white">{mobile ? <X className="size-[19px]" /> : <PanelLeftClose className="size-[19px]" strokeWidth={1.9} />}</button>

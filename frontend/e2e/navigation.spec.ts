@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { apiJson, goVia, settle } from "./helpers";
 
 const PAGES: [string, string, RegExp][] = [
-  ["Investigate", "Incidents", /\/incidents$/], ["Investigate", "Investigations", /\/investigations$/], ["Observe", "Services", /\/services$/],
+  ["Investigate", "Incidents", /\/incidents$/], ["Observe", "Services", /\/services$/],
   ["Experiment", "Experiments", /\/admin$/], ["System", "System health", /\/system$/], ["Observe", "Overview", /\/$/],
 ];
 

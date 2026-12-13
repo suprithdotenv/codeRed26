@@ -6,7 +6,7 @@ import { settle } from "./helpers";
 // A real run is a separate, explicitly approved step.
 
 const ids = ["prepare", "inject", "telemetry", "alert", "incident", "publish"];
-const labels: Record<string, string> = { prepare: "Preparing experiment", inject: "Injecting fault into the selected service", telemetry: "Waiting for telemetry", alert: "Detecting the alert", incident: "Creating or updating the TRACE incident", publish: "Publishing the live incident update" };
+const labels: Record<string, string> = { prepare: "Preparing experiment", inject: "Injecting fault into the selected service", telemetry: "Waiting for telemetry", alert: "Detecting the alert", incident: "Creating or updating the ORBIT incident", publish: "Publishing the live incident update" };
 function injection(done: number, extra: Record<string, unknown> = {}) {
   const now = Date.now();
   return {

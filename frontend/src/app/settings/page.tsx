@@ -19,7 +19,7 @@ export default function SettingsPage() {
   const row = (k: string, v: React.ReactNode) => <div className="flex justify-between gap-6 py-3 text-[14px]"><dt className="text-muted">{k}</dt><dd className="text-right">{v}</dd></div>;
   return (
     <>
-      <PageHead title="Settings" lede="A read-only view of how this TRACE instance is configured. Secrets are never shown here." />
+      <PageHead title="Settings" lede="A read-only view of how this ORBIT instance is configured. Secrets are never shown here." />
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <Section plain={false} title="Environment"><dl className="divide-y divide-line">
           {row("Application", data?.application ?? "—")}{row("Environment", data?.environment ?? "—")}{row("Checks every", data ? `${data.worker.interval_seconds} seconds` : "—")}</dl></Section>

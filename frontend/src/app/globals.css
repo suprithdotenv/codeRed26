@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* TRACE design system: teal observability.
+/* ORBIT design system: teal observability.
    Dark teal is the frame (top bar, icon rail), turquoise marks the active area, white cards sit on a cool light-grey canvas.
    Teal is UI chrome and "informational / active", never health. Green, amber and red mean state and nothing else.
    Violet is reserved for model (Gemini) reasoning. Every text/background pair below meets WCAG AA (4.5:1). */
