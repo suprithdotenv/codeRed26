@@ -267,6 +267,7 @@ Backend tests cover detection rules, incident grouping, evidence ID stability an
 
 ## Documentation index
 
+* [`docs/HOSTED_DEPLOYMENT.md`](docs/HOSTED_DEPLOYMENT.md): free hosting (Render API, Vercel UI, Supabase PostgreSQL): what runs without the cluster, steps, limits
 * [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md): start/stop, configuration, backup and restore, rollback, Docker, demo vs production readiness
 * [`docs/verification/END_TO_END_INTEGRATION_REPORT.md`](docs/verification/END_TO_END_INTEGRATION_REPORT.md): integration audit, results, remaining issues
 * [`docs/verification/FRONTEND_REDESIGN.md`](docs/verification/FRONTEND_REDESIGN.md): UI redesign notes and screenshots

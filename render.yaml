@@ -1,0 +1,34 @@
+# Render Blueprint: the ORBIT/TRACE API on Render's FREE plan (no paid resource is created).
+# The database is NOT created here: use a free external PostgreSQL (Supabase) and paste its URL into TRACE_DATABASE_URL in the dashboard.
+# The web UI is deployed separately (Vercel, frontend/vercel.json), see docs/HOSTED_DEPLOYMENT.md.
+services:
+  - type: web
+    name: orbit-api
+    runtime: docker
+    plan: free                      # 512 MB RAM; sleeps after ~15 min without traffic and takes ~1 min to wake
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .                # the image needs both backend/ and config/, so the build context is the repository root
+    healthCheckPath: /api/v1/health
+    autoDeploy: true                # redeploys when the connected branch is pushed
+    envVars:
+      # --- secrets and per-account values: entered in the dashboard, never stored in this file ---
+      - key: TRACE_DATABASE_URL     # Supabase connection string (Session pooler, port 5432, with ?sslmode=require)
+        sync: false
+      - key: TRACE_GEMINI_API_KEY
+        sync: false
+      - key: TRACE_API_TOKEN        # shared secret the web UI sends to this API; Render generates it, copy it into Vercel
+        generateValue: true
+      # --- behaviour ---
+      - key: TRACE_GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: TRACE_ENVIRONMENT      # the label on the recorded incidents; changing it hides them from the lists
+        value: local-kind
+      - key: TRACE_CHAOS_ENABLED    # fault injection needs the Kubernetes cluster; there is none here
+        value: "false"
+      - key: TRACE_EXECUTION_ENABLED
+        value: "false"
+      - key: TRACE_KUBERNETES_ENABLED
+        value: "false"
+      - key: TRACE_LOG_LEVEL
+        value: INFO
+      # Prometheus, Loki, Jaeger and Kubernetes are intentionally NOT configured: they run in the kind cluster, not on Render.
