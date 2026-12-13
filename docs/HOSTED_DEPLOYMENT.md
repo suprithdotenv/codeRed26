@@ -36,7 +36,7 @@ Nothing is mocked: every number shown is either stored from the real run or repo
 | Env var named `TRACE_DATABASE_URL`, hosts hand out `postgres://` URLs | `DATABASE_URL` accepted too; `postgres://` and `postgresql://` rewritten to the psycopg 3 driver |
 | API hard-coded to port 8000 | Dockerfile now binds `$PORT` (defaults to 8000) |
 | No Render/Vercel configuration | `render.yaml`, `frontend/vercel.json` |
-| UI proxy injects the API token for every visitor | optional login gate in `frontend/src/proxy.ts` (`ORBIT_GATE_USER` / `ORBIT_GATE_PASS`) |
+| Public UI: the server adds the API token for every visitor | accepted: the UI is open on purpose so judges can use it without a login; the token stays server-side (see Security review) |
 | WebSocket does not pass through Vercel | `NEXT_PUBLIC_LIVE_WS=off` makes the UI poll and label itself "Refreshing every few seconds" instead of "Reconnecting" forever |
 | Free hosts have no always-on worker | the worker is **not** run in the hosted copy (it only talks to Prometheus, which is absent). The UI reports it as *stale*; see limitations |
 | Database may not be reachable at start | start-up retries 5 times, 3 s apart; a query failure later returns 503 with a plain message (already existed) |
@@ -46,15 +46,18 @@ Nothing is mocked: every number shown is either stored from the real run or repo
 * The browser never sees the API token, the Gemini key or the database URL; the UI proxies `/api/v1` on its own server.
 * CORS stays **off** (the UI proxies server-side). `TRACE_CORS_ORIGINS` exists for a direct browser client and rejects `*`.
 * Fault injection and remediation execution are off in `render.yaml`. The Kubernetes API and Headlamp are not exposed.
-* **Authentication is not weakened.** The API still requires its token; the UI gate adds a login in front of it. Without a gate,
-  anyone with the UI link could approve decisions and spend Gemini quota, so set `ORBIT_GATE_USER` and `ORBIT_GATE_PASS`.
-* The stored evidence is redacted log/metric text from your own demo cluster. Treat the database as readable by anyone who passes the gate.
+* **The API keeps its token.** Every `/api/v1` call to the API needs `TRACE_API_TOKEN`; without it the API answers 401. The token is read by
+  the UI's **server** (`frontend/src/proxy.ts`) and added to the forwarded request. It is not a `NEXT_PUBLIC_` variable and is not in any browser file.
+* **The UI itself has no login, by decision.** Anyone who opens the Vercel link can do what the UI allows: read incidents, approve or reject
+  decisions, resolve or dismiss incidents, and start Gemini rounds (which use your Gemini quota). Fault injection and remediation execution are
+  off, so nothing can change a cluster. If the link is shared publicly, expect strangers to be able to change the recorded decisions.
+* The stored evidence is redacted log/metric text from your own demo cluster. Treat the database as readable by anyone with the UI link.
 
 ## 2. Architecture
 
 ```mermaid
 flowchart LR
-  B[Browser] -->|HTTPS + login| V[Vercel: Next.js UI<br/>adds API token server-side]
+  B[Browser] -->|HTTPS, no login| V[Vercel: Next.js UI<br/>adds API token server-side]
   V -->|/api/v1 rewrite + bearer token| R[Render free: FastAPI API<br/>Docker, bound to $PORT]
   R -->|SQL over TLS| S[(Supabase free PostgreSQL<br/>recorded incidents and evidence)]
   R -->|HTTPS, key from env| G[Gemini API]
@@ -72,7 +75,7 @@ flowchart LR
 | `backend/Dockerfile` | binds `$PORT`; health check follows it |
 | `backend/scripts/sqlite_to_postgres.py` | one-way copy SQLite → PostgreSQL (source opened read-only, refuses a non-empty target, checks counts) |
 | `backend/tests/test_hosting_config.py` | tests for the URL forms, CORS rules and start-up retry |
-| `frontend/src/proxy.ts` | optional login gate; token injection unchanged |
+| `frontend/src/proxy.ts` | unchanged from before hosting: adds the API token server-side to `/api/v1` calls |
 | `frontend/src/lib/live.tsx`, `command/CommandCenter.tsx` | `NEXT_PUBLIC_LIVE_WS=off` mode |
 | `frontend/vercel.json`, `render.yaml`, `.env.example` | hosting configuration with placeholders |
 
@@ -95,7 +98,6 @@ flowchart LR
 |---|---|
 | `BACKEND_URL` | the Render URL, e.g. `https://orbit-api.onrender.com` (no trailing slash) |
 | `TRACE_API_TOKEN` | the same value as on Render (secret) |
-| `ORBIT_GATE_USER`, `ORBIT_GATE_PASS` | a username and a long password you choose (secret) |
 | `NEXT_PUBLIC_LIVE_WS` | `off` |
 
 ## 5. Verification done so far (local, honest)
@@ -105,9 +107,10 @@ flowchart LR
 | Backend tests, SQLite, after the changes | **491 passed** (before adding the new test file) |
 | New hosting tests (`test_hosting_config.py`) | **9 passed** |
 | Frontend `tsc --noEmit`, `eslint src`, `next build` | clean |
-| Hosted-mode run on a **copy** of the database: no Prometheus/Loki/Jaeger/Kubernetes, chaos off, token + login gate on | API `/health` ok, `/ready` ok at migration `0005`; API without token → 401; UI without login → 401, wrong login → 401, right login → 200; 132 incidents served |
+| Hosted-mode run on a **copy** of the database, **no login**: no Prometheus/Loki/Jaeger/Kubernetes, chaos off, `TRACE_API_TOKEN` set on both servers | UI pages answer 200 with no credentials; API through the UI server 200; API called directly with no token or a wrong token → 401 |
+| Token exposure, same run | the token string is absent from every browser-delivered file (`.next/static`), from the page HTML and from every response body checked; the browser sent 0 requests with an `Authorization` header; the only `NEXT_PUBLIC_` variable is `NEXT_PUBLIC_LIVE_WS` |
 | Same run, honesty of the screens | all four sources `ERROR: Unreachable`; once the copied heartbeat went stale, worker `stale` and **all 12 services `Unknown / No data`** (none shown healthy) |
-| Real Gemini follow-up question on stored incident INC-116 through the login-gated UI, no cluster | round 2 completed on `gemini-3.5-flash-lite`; the original database was not touched |
+| Real Gemini follow-up question on stored incident INC-116 through the UI server, no login, no cluster | round 2 completed on `gemini-3.5-flash-lite`; the original database was not touched |
 | PostgreSQL | **not yet run against a real PostgreSQL server** (none was available). The code path, the migrations and `sqlite_to_postgres.py` are untested on PostgreSQL until step 6 below is done |
 
 ## 6. Dashboard steps (you do these; none costs money)
@@ -122,8 +125,8 @@ flowchart LR
 4. **Render** (render.com, free plan, no card needed for a free web service): *New → Blueprint*, connect the GitHub repository, pick the
    branch. Render reads `render.yaml`. Enter `TRACE_DATABASE_URL` and `TRACE_GEMINI_API_KEY` when asked. Deploy. When it is live,
    open `https://<name>.onrender.com/api/v1/ready`: expect `{"status":"ready","schema_version":"0005"}`. Copy `TRACE_API_TOKEN` (Environment tab).
-5. **Vercel** (vercel.com, Hobby plan): *Add New → Project*, import the repository, set **Root Directory = `frontend`**, add the four
-   variables above, Deploy. Open the Vercel URL: the browser asks for the login you chose.
+5. **Vercel** (vercel.com, Hobby plan): *Add New → Project*, import the repository, set **Root Directory = `frontend`**, add the three
+   variables above, Deploy. Open the Vercel URL: the Overview opens directly, with no login.
 6. **Check** with the list in section 8.
 
 ## 7. Limits of the free plans (known and accepted)
@@ -142,7 +145,7 @@ flowchart LR
 
 - [ ] `https://<render>/api/v1/health` returns `ok`; `/api/v1/ready` returns `ready` and schema `0005`.
 - [ ] `https://<render>/api/v1/incidents` without a token returns **401**.
-- [ ] The Vercel URL asks for the login; a wrong password is refused.
+- [ ] The Vercel URL opens the Overview directly (no login box).
 - [ ] Incidents list shows the 132 recorded incidents; an incident page shows its evidence and Gemini report.
 - [ ] Overview shows **Unknown / No data** and *detection worker stale*, not "Healthy".
 - [ ] A follow-up question on an incident completes a Gemini round (uses quota).
