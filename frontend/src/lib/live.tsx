@@ -29,16 +29,20 @@ const TOUCHES: Record<string, string[]> = {
   "impact.reached": ["live"], "impact.phase": ["live"], "impact.ended": ["live"],
 };
 
+const WS_OFF = process.env.NEXT_PUBLIC_LIVE_WS === "off";   // inlined at build time
+
 export function LiveProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
-  const [status, setStatus] = useState<LiveStatus>("connecting");
+  const [status, setStatus] = useState<LiveStatus>(WS_OFF ? "offline" : "connecting");
   const [lastEvent, setLastEvent] = useState<LiveEvent | null>(null);
   const [lastSeq, setLastSeq] = useState(0);
   const seq = useRef(0);
   const state = useQuery({ queryKey: ["live"], queryFn: api.liveState, refetchInterval: (q) => (q.state.data?.propagation ? 3000 : 20_000) });
 
   useEffect(() => {
-    if (typeof WebSocket === "undefined") return;
+    // A host that cannot proxy WebSockets (Vercel rewrites) sets NEXT_PUBLIC_LIVE_WS=off. The page then relies on polling alone, which every
+    // view already does, and says so instead of showing "Reconnecting" forever.
+    if (typeof WebSocket === "undefined" || WS_OFF) return;
     let ws: WebSocket | null = null, timer: ReturnType<typeof setTimeout> | undefined, tries = 0, closed = false;
     const resync = () => { qc.invalidateQueries(); };    // the REST state is the truth after any gap
     const open = () => {
